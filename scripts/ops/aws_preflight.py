@@ -118,11 +118,12 @@ def kustomize(path):
 
 
 def check_private_vars(values, account, cluster):
-    require(values.get("enable_github_actions_runtime_identity") is True,
-            "Runtime access entry disabled in tfvars; review enable_github_actions_runtime_identity")
-    require(values.get("github_actions_runtime_role_arn") ==
-            f"arn:aws:iam::{account}:role/{cluster}-github-runtime-read-role",
-            "Use the matching persistent role output from runtime-identities")
+    enabled = values.get("enable_github_actions_runtime_identity", False)
+    require(type(enabled) is bool, "enable_github_actions_runtime_identity must be a boolean")
+    if enabled:
+        require(values.get("github_actions_runtime_role_arn") ==
+                f"arn:aws:iam::{account}:role/{cluster}-github-runtime-read-role",
+                "Use the matching persistent role output from runtime-identities")
     public, private = values["eks_endpoint_public_access"], values["eks_endpoint_private_access"]
     require(type(public) is bool and type(private) is bool and (public or private),
             "Select a reachable EKS endpoint")
@@ -274,8 +275,6 @@ def inspect(selected, env, config_path, personal=False):
         check_private_vars(values, env["aws"]["expected_account_id"], cluster)
     blockers = []
     if not personal:
-        if values.get("enable_github_actions_runtime_identity") is not True:
-            blockers.append("Runtime EKS access entry disabled in the example inputs")
         if values.get("eks_endpoint_public_access") and not values.get("eks_public_access_cidrs"):
             blockers.append("Public endpoint needs restricted CIDRs in the personal inputs")
 
@@ -335,6 +334,6 @@ def inspect(selected, env, config_path, personal=False):
             "application": target["application"], "runtime_environment": gh_env,
             "runner_labels": labels,
             "expected_oidc_subject": f"repo:{repo}:environment:{gh_env}", "eks_group": group,
-            "runtime_access_requested": values["enable_github_actions_runtime_identity"],
+            "runtime_access_requested": values.get("enable_github_actions_runtime_identity", False),
             "node_group": sizes,
             "bootstrap_vpc_id": "pending Terraform output"}

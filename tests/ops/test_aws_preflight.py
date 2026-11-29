@@ -47,9 +47,15 @@ class AwsPreflightTests(unittest.TestCase):
                 report = json.loads(output.getvalue())
             self.assertEqual((report["scope"], report["live_checks"]), ("personal-files", "pending"))
             self.assertNotIn("192.0.2.4", output.getvalue())
+            disabled = dict(values, enable_github_actions_runtime_identity=False)
+            del disabled["github_actions_runtime_role_arn"]
+            private.write_text(json.dumps(disabled))
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(cli.main(command), 0)
+                self.assertFalse(json.loads(output.getvalue())["runtime_access_requested"])
             for key, value in (("environment", "test"), ("aws_region", "us-west-2"),
                                ("eks_public_access_cidrs", ["0.0.0.0/0"]), ("github_actions_runtime_role_arn", "wrong"),
-                               ("enable_github_actions_runtime_identity", False)):
+                               ("enable_github_actions_runtime_identity", "false")):
                 private.write_text(json.dumps({**values, key: value}))
                 with self.subTest(key=key), redirect_stderr(io.StringIO()):
                     self.assertEqual(cli.main(command), 1)

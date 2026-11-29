@@ -17,6 +17,7 @@ from connections import aws_private_path, kubectl_hint, private_path
 import local
 
 STEPS = {
+    "state-bootstrap": ["initialize the shared foundation and export its environment backend"],
     "init-config": ["create personal inventory if absent"],
     "show": ["read and validate selected environment configuration"],
     "plan": ["initialize the selected AWS backend and preview infrastructure changes"],
@@ -46,6 +47,8 @@ def parser():
     value.add_argument("--https-port", type=int)
     value.add_argument("--node-image")
     value.add_argument("--argocd-manifest")
+    value.add_argument("--bootstrap-vars", type=Path, help="state-bootstrap: private foundation tfvars")
+    value.add_argument("--export-only", action="store_true", help="state-bootstrap: write the selected backend from existing local foundation state")
     value.add_argument("--confirm")
     value.add_argument("--adopt-demo-secret-version", metavar="AWSCURRENT_VERSION_ID",
                        help="AWS dev/test deploy/up: transfer this exact existing standard demo DB version to CLI management")
@@ -76,11 +79,12 @@ def configure(args, local_only=False):
             require(env["argocd"]["namespace"] == "argocd", "AWS root requires the argocd namespace")
         require(args.command == "show" or args.aws_target is not None,
                 "AWS preflight and lifecycle commands require a standard personal dev or test Terraform root")
-        require(args.command in ("show", "preflight", "plan", "create", "up", "deploy", "destroy"),
+        require(args.command in ("show", "preflight", "plan", "create", "up", "deploy", "destroy", "state-bootstrap"),
                 "Supported AWS operations: show/preflight/plan/create/up/deploy/destroy on personal dev/test")
         require(args.confirm is None or args.command in ("create", "up", "destroy"), "AWS --confirm applies to create, up or destroy")
         require(not any(getattr(args, key) is not None for key in ("cluster", "repo_url", "revision", "timeout", "http_port", "https_port", "node_image", "argocd_manifest", "kubeconfig_file")), "AWS inspection does not accept kind command overrides")
         return env
+    require(args.command != "state-bootstrap", "state-bootstrap requires an AWS environment")
     require(args.command != "plan", "plan requires an AWS environment")
     for argument, section, key in (("cluster", "kind", "cluster"), ("node_image", "kind", "node_image"),
                                    ("http_port", "kind", "http_port"), ("https_port", "kind", "https_port"),
@@ -189,6 +193,8 @@ def main(argv=None, local_only=False):
     requested_revision = args.revision
     args.aws_target = None
     try:
+        require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only),
+                "--bootstrap-vars and --export-only apply only to state-bootstrap")
         if args.command == "init-config":
             if args.dry_run:
                 print(json.dumps({"inventory": str(args.config.expanduser().absolute()), "executed": False}))
@@ -197,6 +203,11 @@ def main(argv=None, local_only=False):
                 print(("Created inventory: " if created else "Existing inventory: ") + str(args.config.expanduser().absolute()))
             return 0
         env = configure(args, local_only)
+        if args.command == "state-bootstrap":
+            from aws_state_bootstrap import bootstrap
+            require(args.bootstrap_vars, "Specify --bootstrap-vars FILE")
+            bootstrap(args, env)
+            return 0
         selection = {"environment": args.env, "driver": env["driver"],
                      "delivery_environment": env["delivery_environment"], "gitops_root": args.root_manifest}
         if env["driver"] == "aws" and args.command == "destroy":

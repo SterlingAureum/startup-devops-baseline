@@ -1,0 +1,68 @@
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/ops"))
+import cli
+from aws_state import backend_summary
+
+
+class StateBootstrapTests(unittest.TestCase):
+    def test_cli_exports_each_stage_from_one_foundation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            variables = base / "bootstrap.tfvars"
+            variables.touch()
+            (base / "bootstrap.tfstate").touch()
+            config = base / "environments.yaml"
+            inventory = yaml.safe_load((ROOT / "config/environments.example.yaml").read_text())
+            outputs = {"foundation_account_id": {"value": "123456789012"}, "backend_configuration": {"value": {}}}
+            for stage in ("dev", "test"):
+                backend = {"type": "s3", "config_file": stage + ".tfbackend"}
+                inventory["environments"]["aws-" + stage]["terraform"]["backend"] = backend
+                outputs["backend_configuration"]["value"][stage] = {"bucket": "fixture", "key": stage, "encrypt": True}
+            config.write_text(yaml.safe_dump(inventory))
+            for mode in ("sse-s3", "existing-kms", "managed-kms"):
+                for stage in ("dev", "test"):
+                    with self.subTest(mode=mode, stage=stage):
+                        values = outputs["backend_configuration"]["value"][stage]
+                        if mode != "sse-s3":
+                            values["kms_key_id"] = mode + "-fixture"
+                        args = ["state-bootstrap", "--config", str(config), "--env", "aws-" + stage,
+                                "--bootstrap-vars", str(variables)]
+                        if stage == "test":
+                            args.append("--export-only")
+                        with patch("aws_state_bootstrap.subprocess.run") as run, patch(
+                            "aws_state_bootstrap.subprocess.check_output", return_value=json.dumps(outputs)
+                        ):
+                            self.assertEqual(cli.main(args), 0)
+                            commands = [call.args[0][2] for call in run.call_args_list]
+                            self.assertEqual(commands, ["init", "apply"] if stage == "dev" else ["init"])
+                            path = base / (stage + ".tfbackend")
+                            content = path.read_text()
+                            self.assertIn(f'key = "{stage}"', content)
+                            self.assertIn('allowed_account_ids = ["123456789012"]', content)
+                            self.assertEqual("kms_key_id" in content, mode != "sse-s3")
+                            self.assertEqual(cli.main(args + ["--export-only"]), 0)
+                            path.write_text("private overrides")
+                            self.assertEqual(cli.main(args + ["--export-only"]), 1)
+                            self.assertEqual(path.read_text(), "private overrides")
+                            path.unlink()
+
+    def test_summary_only_prints_backend_identifiers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            config = dict(bucket="bucket", key="custom/path", kms_key_id="kms-key", secret_key="do-not-print")
+            (base / "terraform.tfstate").write_text(json.dumps({"backend": {"config": config}}))
+            result = backend_summary({"type": "s3", "config_file": "backend"}, base, base)
+            self.assertIn("s3://bucket/custom/path", result)
+            self.assertIn("kms-key", result)
+            self.assertNotIn("do-not-print", result)
+            result = backend_summary({"type": "local", "path": "dev.tfstate"}, base, base)
+            self.assertIn(str(base / "dev.tfstate"), result)

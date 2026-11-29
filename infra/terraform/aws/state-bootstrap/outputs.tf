@@ -40,3 +40,7 @@ output "backend_configuration" {
     }, local.use_kms ? { kms_key_id = local.key_arn } : {})
   }
 }
+
+output "foundation_account_id" {
+  value = data.aws_caller_identity.current.account_id
+}

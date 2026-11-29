@@ -301,6 +301,9 @@ def deploy_stack(g, report, env, config, folder, adopt=None, *, operation="deplo
                       adding_database=summary.get("cluster_database_mode") == "none"
                       and report.get("database_mode", "cnpg") == "cnpg")
             if confirm is None:
+                print("Preview only. The CLI discards this temporary plan on exit.")
+                if operation in ("create", "up"):
+                    print(f"To generate and apply a fresh plan, repeat the same {operation} command with --confirm {g.context}")
                 return
         outputs = json.loads(run(terraform + ["output", "-json"], tfenv, private=True))
         out = {key: value["value"] for key, value in outputs.items()}

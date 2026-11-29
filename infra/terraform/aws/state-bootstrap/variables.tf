@@ -84,3 +84,9 @@ variable "state_key_overrides" {
     error_message = "Use known root names and literal object paths without a leading or trailing slash, IAM wildcards or policy variables."
   }
 }
+
+variable "expected_account_id" {
+  description = "Optional AWS account constraint. The lifecycle CLI supplies the inventory account."
+  type        = string
+  default     = null
+}

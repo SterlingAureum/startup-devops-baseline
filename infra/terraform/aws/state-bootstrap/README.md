@@ -19,6 +19,41 @@ mkdir -p "$foundation_dir"
 cp -n "$root/terraform.tfvars.example" "$foundation_dir/bootstrap.tfvars"
 ```
 
+### Lifecycle CLI
+
+For local environment state, use the inventory defaults. For an existing S3
+bucket, copy the environment example from `infra/terraform/aws/backend-config/`
+and configure its actual bucket, key, region and account. Run the ordinary
+environment commands directly in either case.
+
+For a new shared bucket, prepare the private tfvars above. Choose the bucket
+name, region and encryption there. In the personal inventory select the operator
+profile and expected account, set the environment backend to `type: s3` and
+give it a private `config_file` path. From the repository root run:
+
+```bash
+python3 scripts/ops/cli.py state-bootstrap --env aws-dev --bootstrap-vars "$foundation_dir/bootstrap.tfvars"
+```
+
+Terraform shows its plan and prompts before apply. The command uses
+`bootstrap.tfstate` beside the tfvars and writes dev's backend from the actual
+Terraform outputs, including the KMS key when applicable. Back up this state.
+Use a separate directory per independent foundation. For a foundation already
+managed from another state location, use the native procedure below with its
+original backend. To export test from the same local foundation (or retry a
+file export after apply), select S3 and a distinct config_file for test and run:
+
+```bash
+python3 scripts/ops/cli.py state-bootstrap --env aws-test --bootstrap-vars "$foundation_dir/bootstrap.tfvars" --export-only
+```
+
+The exporter reuses identical files and preserves differing files for review.
+Each generated file can be passed directly to Terraform. Configure additional
+native backend options in the private file as needed. Continue with the ordinary
+environment lifecycle. The environment destroy command reports its backend.
+
+### Direct Terraform
+
 Set the bucket name, region and tags in the private tfvars. The new-install
 example selects SSE-S3. Select your AWS profile and check the caller account,
 then run the following from the same shell.
@@ -78,3 +113,20 @@ per-root IAM policies use the same paths, including the matching lock objects.
 Changing a path on an existing installation selects another object. Coordinate
 state migration and permissions for both paths before applying an IAM change.
 Keep separate environments on distinct bucket/key pairs.
+
+## Retiring a dedicated foundation
+
+Environment destroy retains the backend. To retire a dedicated bucket, first
+retire or migrate every consumer, including runtime identities and other teams.
+Keep any required state history and stop writers. If bootstrap uses this bucket
+for its own state, migrate it to a durable local backend in the initialized
+checkout and verify the resource list before removing anything.
+
+Review the bootstrap state inventory, including its unattached IAM policies.
+The bucket and managed KMS key have Terraform destroy protection. For an
+intentional Terraform retirement, review and remove those protections in the
+dedicated checkout, empty all object versions and delete markers from the
+confirmed bucket, then review the bootstrap destroy plan with the original
+tfvars before applying it. Preserve externally supplied keys. A managed KMS
+key enters its configured deletion window. If retiring manually in AWS,
+reconcile the bootstrap state and retire the configuration to avoid recreation.

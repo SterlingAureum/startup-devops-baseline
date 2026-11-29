@@ -29,7 +29,29 @@ def initialize_backend(run, terraform, tfenv, root, backend, base):
         raise OpsError(f"Local state exists in {root}. Review it before initializing S3")
     if backend["type"] == "local":
         backend_path(backend, base).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    run(terraform + ["init", "-input=false", "-reconfigure", init_argument(backend, base)], tfenv)
+    try:
+        run(terraform + ["init", "-input=false", "-reconfigure", init_argument(backend, base)], tfenv)
+    except OpsError as error:
+        if backend["type"] != "s3":
+            raise
+        raise OpsError(f"{error}\nCheck the S3 backend file, region and credentials. "
+                       "For a new state bucket, run state-bootstrap first.") from error
+
+
+def backend_summary(backend, base, data_dir):
+    path = backend_path(backend, base)
+    if backend["type"] == "local":
+        return f"Local state path: {path}"
+    # Use Terraform's initialized metadata. Never print the full backend config.
+    try:
+        config = json.loads((Path(data_dir) / "terraform.tfstate").read_text())["backend"]["config"]
+        address = f"s3://{config['bucket']}/{config['key']}"
+        key = config.get("kms_key_id")
+    except (OSError, KeyError, TypeError, ValueError):
+        return f"Shared S3 backend retained. See backend configuration: {path}"
+    return (f"Shared state backend retained: {address}"
+            + (f" (configured KMS key: {key})" if key else "")
+            + ". Foundation ownership and account-wide residual resources were not checked.")
 
 
 def snapshot(raw, stage, cluster, account, region, *, pulled=False):

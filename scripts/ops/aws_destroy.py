@@ -12,7 +12,7 @@ from aws_dev_network import release_network
 from aws_preflight import execution_root, inspect_infrastructure, local_file
 from aws_database import BUCKET, SECRET, DURABLE, DATABASE_MOVES, original, database_variables
 from aws_retention import observe, report_storage
-from aws_state import check_selected_state, initialize_backend
+from aws_state import backend_summary, check_selected_state, initialize_backend
 from configuration import ROOT, OpsError, require
 from connections import atomic_write
 
@@ -366,6 +366,7 @@ def destroy(selected, env, config, confirm, retain=False):
         session(g, env, config, confirm, folder, tmp, retain, database_mode=mode,
                 legacy_addresses=summary.get("legacy_database_addresses", False),
                 expected_state=(summary["lineage"], summary["serial"]), prepared_root=actual)
+        print(backend_summary(tf["backend"], config.expanduser().resolve().parent, tfenv["TF_DATA_DIR"]))
 
 
 def refresh_missing(terraform, tfcmd, tfenv, tmp, tf, base, mode, missing, keep, confirm, context, state_id):
@@ -448,7 +449,7 @@ def session(g, env, config, confirm, folder, tmp, retain=False, *, database_mode
         require(g.context not in live_names, "EKS exists but selected state has no teardown targets")
         if journal.get("vpc"):
             check_absent(g, journal["vpc"])
-        print(f"No AWS deletion targets for {g.context}. Shared Terraform backend retained.")
+        print(f"No AWS deletion targets for {g.context}. Selected backend retained.")
         if journal.get("pending_data_deletions"):
             verify_deleted_storage(g, env["aws"], journal)
             if confirm:
@@ -513,7 +514,7 @@ def session(g, env, config, confirm, folder, tmp, retain=False, *, database_mode
         print(f"After EKS deletion, inspect {vpc} for detached CNI ENIs and release "
               f"the recorded EKS security group {journal.get('cluster_sg', '(unrecorded)')} if verified.")
     print("Terraform destroy:", *deletes, sep="\n  ")
-    print("Shared state backend, its KMS key and separate runtime identity root are outside this plan.")
+    print("The state backend and separate runtime identity root are outside this plan.")
     if keep - missing:
         print("Protected data addresses:", *sorted(keep - missing), sep="\n  ")
     if missing:

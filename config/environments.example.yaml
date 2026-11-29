@@ -51,7 +51,13 @@ environments:
       backend:
         type: local
         path: ~/.local/state/startup-devops-baseline/aws-dev/terraform.tfstate
-        # For S3 replace type/path with: type: s3 and config_file: aws-dev.tfbackend
+        # Local needs no .tfbackend. To use S3, replace the two active lines above with:
+        # type: s3
+        # config_file: aws-dev.tfbackend
+        # Existing bucket: copy infra/terraform/aws/backend-config/dev.s3.tfbackend.example
+        # (repository-relative) to config_file (inventory-relative). Use kms_key_id for SSE-KMS.
+        # New bucket: state-bootstrap writes this file from Terraform outputs.
+        # Each root needs its own state key, even when the bucket is shared.
   aws-test:
     database:
       mode: none
@@ -69,4 +75,10 @@ environments:
       backend:
         type: local
         path: ~/.local/state/startup-devops-baseline/aws-test/terraform.tfstate
-        # For S3 replace type/path with: type: s3 and config_file: aws-test.tfbackend
+        # Local needs no .tfbackend. To use S3, replace the two active lines above with:
+        # type: s3
+        # config_file: aws-test.tfbackend
+        # Existing bucket: copy infra/terraform/aws/backend-config/test.s3.tfbackend.example
+        # (repository-relative) to config_file (inventory-relative). Use kms_key_id for SSE-KMS.
+        # New bucket: state-bootstrap writes this file from Terraform outputs.
+        # Each root needs its own state key, even when the bucket is shared.

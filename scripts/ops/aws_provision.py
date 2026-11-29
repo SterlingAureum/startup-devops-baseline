@@ -62,7 +62,8 @@ def check_plan(plan, g, *, adding_database=False):
 def provision(g, terraform, tfenv, variables, plan_path, folder, confirm, *, implicit=(), adding_database=False):
     print(f"Planning infrastructure for {g.context} with {variables}", flush=True)
     subprocess.run(terraform + ["plan", "-input=false", "-lock-timeout=60s", "-var-file=" + str(variables), *implicit,
-                                "-out=" + str(plan_path)], env=tfenv, check=True)
+                                "-out=" + str(plan_path)], env=dict(tfenv, TF_IN_AUTOMATION="1"), check=True)
+    print(f"Temporary plan available during this run: {plan_path}", flush=True)
     raw = subprocess.run(terraform + ["show", "-json", str(plan_path)], env=tfenv, check=True,
                          stdout=subprocess.PIPE, text=True)
     vpc = check_plan(json.loads(raw.stdout), g, adding_database=adding_database)
@@ -73,7 +74,6 @@ def provision(g, terraform, tfenv, variables, plan_path, folder, confirm, *, imp
             require(receipt.get("vpc") != vpc or not receipt.get("cleaned") or receipt.get("complete"),
                     "Network teardown is pending for " + vpc + "; finish destroy before rebuilding")
     if confirm is None:
-        print("Preview complete for " + g.context)
         return
     print(f"Applying the checked infrastructure plan for {g.context}", flush=True)
     subprocess.run(terraform + ["apply", "-input=false", "-lock-timeout=60s", str(plan_path)], env=tfenv, check=True)

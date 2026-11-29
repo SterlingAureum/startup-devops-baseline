@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shlex
+import sys
 import subprocess
 import tempfile
 import time
@@ -272,13 +274,39 @@ def deploy(selected, env, config, adopt=None, *, operation="deploy", confirm=Non
     with lifecycle_lock(env["aws"]["expected_account_id"], env["aws"]["region"], g.context) as folder:
         deploy_stack(g, report, env, config, folder, adopt, operation=operation, confirm=confirm)
 
+    if operation in ("plan", "create", "up") and confirm is None:
+        print(f"Preview complete for {g.context}. Terraform apply was not run.")
+        if operation in ("create", "up"):
+            command = [sys.executable, str(Path(__file__).with_name("cli.py").resolve()), operation,
+                       "--config", str(config.expanduser().resolve()), "--env", selected.inventory_name]
+            if adopt:
+                command.extend(["--adopt-demo-secret-version", adopt])
+            command.extend(["--confirm", g.context])
+            print("To generate a new plan and immediately apply it after CLI checks, run:")
+            print(shlex.join(command))
+
+
+@contextmanager
+def deployment_workspace():
+    directory = tempfile.TemporaryDirectory(prefix="aws-deploy-")
+    try:
+        print(f"Temporary Terraform working directory (this run only): {directory.name}", flush=True)
+        yield directory.name
+    finally:
+        try:
+            directory.cleanup()
+        except OSError:
+            print(f"Temporary directory cleanup failed. Inspect {directory.name}", file=sys.stderr, flush=True)
+            raise
+        print("Temporary working directory removed. No plan file retained there.", flush=True)
+
 
 def deploy_stack(g, report, env, config, folder, adopt=None, *, operation="deploy", confirm=None):
     settings = g.env
     tf = env["terraform"]
     base = config.expanduser().resolve().parent
     source = ROOT / tf["root"]
-    with tempfile.TemporaryDirectory(prefix="aws-deploy-") as tmp:
+    with deployment_workspace() as tmp:
         tfenv = dict(settings, TF_DATA_DIR=tmp + "/terraform", TF_WORKSPACE="default")
         require(not any(v for k, v in tfenv.items() if k.startswith("TF_CLI_ARGS")),
                 "Unset TF_CLI_ARGS overrides before provisioning")
@@ -301,9 +329,6 @@ def deploy_stack(g, report, env, config, folder, adopt=None, *, operation="deplo
                       adding_database=summary.get("cluster_database_mode") == "none"
                       and report.get("database_mode", "cnpg") == "cnpg")
             if confirm is None:
-                print("Preview only. The CLI discards this temporary plan on exit.")
-                if operation in ("create", "up"):
-                    print(f"To generate and apply a fresh plan, repeat the same {operation} command with --confirm {g.context}")
                 return
         outputs = json.loads(run(terraform + ["output", "-json"], tfenv, private=True))
         out = {key: value["value"] for key, value in outputs.items()}

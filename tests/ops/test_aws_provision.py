@@ -53,7 +53,10 @@ class ProvisionTests(unittest.TestCase):
             plan_path = folder / "generated.tfplan"
             tf = ["terraform", "-chdir=/dev-root"]
             def execute(argv, **kwargs):
-                self.assertEqual(kwargs["env"], {"TF_WORKSPACE": "default"})
+                expected = {"TF_WORKSPACE": "default"}
+                if argv[2] == "plan":
+                    expected["TF_IN_AUTOMATION"] = "1"
+                self.assertEqual(kwargs["env"], expected)
                 self.assertEqual(argv[:2], tf)
                 if "show" in argv:
                     return Mock(stdout=json.dumps(self.plan))

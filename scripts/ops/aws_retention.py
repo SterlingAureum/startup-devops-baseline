@@ -14,6 +14,15 @@ class Observation:
     deletion_date: str | None = None
 
 
+def describe_secret(g, name, region):
+    try:
+        return json.loads(g.aws("secretsmanager", "describe-secret", "--secret-id", name, "--region", region))
+    except OpsError as error:
+        if "(ResourceNotFoundException) when calling the DescribeSecret operation" in str(error):
+            return None
+        raise
+
+
 def observe(g, kind, account, region, *, expected_arn=None):
     if kind == BUCKET:
         name = f"{g.context}-{account}-{region}-cnpg".lower()
@@ -34,12 +43,9 @@ def observe(g, kind, account, region, *, expected_arn=None):
         if expected_arn is not None:
             require(isinstance(expected_arn, str) and expected_arn.startswith(arn_prefix),
                     f"Secret identity differs from selected environment: {name}")
-        try:
-            data = json.loads(g.aws("secretsmanager", "describe-secret", "--secret-id", name, "--region", region))
-        except OpsError as error:
-            if "(ResourceNotFoundException) when calling the DescribeSecret operation" in str(error):
-                return Observation(name, "absent")
-            raise
+        data = describe_secret(g, name, region)
+        if data is None:
+            return Observation(name, "absent")
         arn = data.get("ARN", "")
         require(data.get("Name") == name and arn.startswith(arn_prefix)
                 and (expected_arn is None or arn == expected_arn), f"Secret identity differs from state: {name}")

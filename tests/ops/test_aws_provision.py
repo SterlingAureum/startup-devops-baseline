@@ -47,6 +47,24 @@ class ProvisionTests(unittest.TestCase):
         with self.assertRaisesRegex(OpsError, "expected EKS"):
             provision.check_plan(self.plan, self.g)
 
+    def test_database_secret_collision_before_apply(self):
+        self.eks["change"]["actions"] = ["no-op"]
+        self.g.env = {"AWS_REGION": "us-east-1"}
+        name = self.name + "/demo-api/postgresql"
+        secret = change("module.external_secrets_storage[0].aws_secretsmanager_secret.this",
+                        ["create"], after={"name": name})
+        self.plan["resource_changes"].append(secret)
+        for metadata, reason in (({"Name": name}, "already exists"), ({"DeletedDate": "date"}, "scheduled")):
+            self.g.aws.return_value = json.dumps(metadata)
+            with self.assertRaisesRegex(OpsError, reason):
+                provision.check_plan(self.plan, self.g)
+        self.g.aws.side_effect = OpsError("AccessDenied")
+        with self.assertRaisesRegex(OpsError, "AccessDenied"):
+            provision.check_plan(self.plan, self.g)
+        self.g.aws.side_effect = OpsError("(ResourceNotFoundException) when calling the DescribeSecret operation")
+        provision.check_plan(self.plan, self.g)
+        self.g.aws.assert_called_with("secretsmanager", "describe-secret", "--secret-id", name, "--region", "us-east-1")
+
     def test_preview_and_apply_use_exact_generated_plan(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

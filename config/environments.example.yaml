@@ -56,7 +56,12 @@ environments:
         # config_file: aws-dev.tfbackend
         # Existing bucket: copy infra/terraform/aws/backend-config/dev.s3.tfbackend.example
         # (repository-relative) to config_file (inventory-relative). Use kms_key_id for SSE-KMS.
-        # New bucket: state-bootstrap writes this file from Terraform outputs.
+        # New bucket: initialize a private copy of infra/terraform/aws/state-bootstrap/terraform.tfvars.example:
+        #   python3 scripts/ops/cli.py state-bootstrap --env aws-dev --init-config
+        # Edit the printed bootstrap.tfvars (bucket name, region, encryption), then run:
+        #   python3 scripts/ops/cli.py state-bootstrap --env aws-dev
+        # Terraform prompts before apply. The CLI writes config_file from the outputs.
+        # For an existing local foundation use --export-only and its original bootstrap vars path.
         # Each root needs its own state key, even when the bucket is shared.
   aws-test:
     database:
@@ -80,5 +85,10 @@ environments:
         # config_file: aws-test.tfbackend
         # Existing bucket: copy infra/terraform/aws/backend-config/test.s3.tfbackend.example
         # (repository-relative) to config_file (inventory-relative). Use kms_key_id for SSE-KMS.
-        # New bucket: state-bootstrap writes this file from Terraform outputs.
+        # New bucket: initialize a private copy of infra/terraform/aws/state-bootstrap/terraform.tfvars.example:
+        #   python3 scripts/ops/cli.py state-bootstrap --env aws-test --init-config
+        # Edit the printed bootstrap.tfvars (bucket name, region, encryption), then run:
+        #   python3 scripts/ops/cli.py state-bootstrap --env aws-test
+        # Terraform prompts before apply. The CLI writes config_file from the outputs.
+        # For an existing local foundation use --export-only and its original bootstrap vars path.
         # Each root needs its own state key, even when the bucket is shared.

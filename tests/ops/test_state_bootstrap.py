@@ -14,6 +14,28 @@ from aws_state import backend_summary
 
 
 class StateBootstrapTests(unittest.TestCase):
+    def test_init_creates_private_template_and_preserves_edits(self):
+        with tempfile.TemporaryDirectory() as folder, patch("aws_state_bootstrap.subprocess.run") as run, patch(
+            "aws_state_bootstrap.subprocess.check_output"
+        ) as output, patch("pathlib.Path.home", return_value=Path(folder)):
+            base = Path(folder)
+            args = ["state-bootstrap", "--config", str(ROOT / "config/environments.example.yaml"), "--env", "aws-dev", "--init-config"]
+            variables = base / ".local/state/startup-devops-baseline/state-bootstrap/123456789012/us-east-1/bootstrap.tfvars"
+            self.assertEqual(cli.main(args + ["--dry-run"]), 0)
+            self.assertFalse(variables.parent.exists())
+            self.assertEqual(cli.main(args), 0)
+            self.assertEqual(variables.read_bytes(), (ROOT / "infra/terraform/aws/state-bootstrap/terraform.tfvars.example").read_bytes())
+            self.assertEqual(variables.stat().st_mode & 0o777, 0o600)
+            variables.write_text("private edits")
+            args[4] = "aws-test"
+            self.assertEqual(cli.main(args), 0)
+            self.assertEqual(variables.read_text(), "private edits")
+            custom = base / "other/bootstrap.tfvars"
+            self.assertEqual(cli.main(args + ["--bootstrap-vars", str(custom)]), 0)
+            self.assertTrue(custom.is_file())
+            run.assert_not_called()
+            output.assert_not_called()
+
     def test_cli_exports_each_stage_from_one_foundation(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)

@@ -178,16 +178,20 @@ def personal_inventory():
 
 
 def init_inventory(path):
+    return init_private_file(path, EXAMPLE_CONFIG)
+
+
+def init_private_file(path, template):
     path = path.expanduser().absolute()
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     # Publish complete, private bytes without replacing another initializer's file.
     with tempfile.NamedTemporaryFile(dir=path.parent) as tmp:
-        tmp.write(EXAMPLE_CONFIG.read_bytes())
+        tmp.write(template.read_bytes())
         tmp.flush()
         try:
             os.link(tmp.name, path)
         except FileExistsError:
-            require(path.is_file() and not path.is_symlink(), f"Expected a regular inventory file at {path}")
+            require(path.is_file() and not path.is_symlink(), f"Expected a regular configuration file at {path}")
             return False
     return True
 

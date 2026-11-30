@@ -9,8 +9,11 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 
 import yaml
+
+import ops_log
 
 from configuration import OpsError, delivery_target, environment, init_inventory, personal_inventory, require, standard_aws_target, validate_environment
 from connections import aws_private_path, kubectl_hint, private_path
@@ -56,6 +59,7 @@ def parser():
                        help="AWS dev/test destroy: snapshot standard PVCs and keep the CNPG bucket and demo DB secret")
     value.add_argument("--kubeconfig-file", help="Explicit shared config target for connect only")
     value.add_argument("--check-inputs", action="store_true", help="Preflight: check kind deployment tools and render the selected Git revision, or inspect AWS tfvars and backend inputs")
+    value.add_argument("--verbose", action="store_true", help="AWS: include read-only subprocess calls and timings on stderr")
     value.add_argument("--dry-run", action="store_true", help="Read config and print phases; invoke no tools and write no files")
     return value
 
@@ -190,6 +194,19 @@ def show_paths(args, env):
 
 def main(argv=None, local_only=False):
     args = parser().parse_args(argv)
+    with ops_log.session(args.env, args.command, args.verbose):
+        started = time.monotonic()
+        status = dispatch(args, local_only)
+        if args.aws_target and not args.dry_run and args.command != "show":
+            preview = args.command in ("plan", "create", "up", "destroy") and args.confirm is None
+            outcome = "preview completed" if preview else "completed"
+            if status:
+                outcome = "interrupted" if status == 130 else "failed"
+            ops_log.event("result", f"{outcome} (exit {status}, {time.monotonic() - started:.1f}s)")
+        return status
+
+
+def dispatch(args, local_only):
     requested_revision = args.revision
     args.aws_target = None
     try:
@@ -203,30 +220,39 @@ def main(argv=None, local_only=False):
                 print(("Created inventory: " if created else "Existing inventory: ") + str(args.config.expanduser().absolute()))
             return 0
         env = configure(args, local_only)
+        if env["driver"] == "aws" and not args.dry_run and args.command != "show":
+            ops_log.event("target", f"inventory={args.config.expanduser().resolve()} region={env['aws']['region']} "
+                          f"expected_account={env['aws']['expected_account_id']}")
         if args.command == "state-bootstrap":
             from aws_state_bootstrap import bootstrap
             require(args.bootstrap_vars, "Specify --bootstrap-vars FILE")
-            bootstrap(args, env)
+            if args.dry_run:
+                bootstrap(args, env)
+                return 0
+            with ops_log.phase("Export backend" if args.export_only else "State bootstrap"):
+                bootstrap(args, env)
             return 0
         selection = {"environment": args.env, "driver": env["driver"],
                      "delivery_environment": env["delivery_environment"], "gitops_root": args.root_manifest}
         if env["driver"] == "aws" and args.command == "destroy":
             from aws_destroy import destroy, PHASES
             if args.dry_run:
-                print(json.dumps({**selection, "command": "destroy", "retain_backups": args.retain_backups, "steps": PHASES, "executed": False}, indent=2))
+                print(json.dumps({**selection, "command": "destroy", "retain_backups": args.retain_backups, "steps": PHASES if args.confirm else PHASES[:1], "executed": False}, indent=2))
             else:
-                destroy(args.aws_target, env, args.config, args.confirm, args.retain_backups)
+                with ops_log.phase("Environment teardown" if args.confirm else "Teardown preview"):
+                    destroy(args.aws_target, env, args.config, args.confirm, args.retain_backups)
             return 0
         if env["driver"] == "aws" and args.command in ("plan", "create", "up", "deploy"):
             from aws_deploy import CONNECTION_PHASES, deploy, deployment_phases
             if args.dry_run:
                 from aws_provision import PHASES as provision_steps, APPLY
                 steps = list(provision_steps) if args.command != "deploy" else []
-                if args.command in ("create", "up"):
+                apply = args.command in ("create", "up") and args.confirm is not None
+                if apply:
                     steps.append(APPLY)
-                if args.command != "plan":
+                if apply or args.command == "deploy":
                     steps.extend(CONNECTION_PHASES)
-                if args.command in ("deploy", "up"):
+                if args.command == "deploy" or (apply and args.command == "up"):
                     steps.extend(deployment_phases(env.get("database", {}).get("mode", "cnpg")))
                 print(json.dumps({**selection, "command": args.command, "steps": steps, "executed": False}, indent=2))
             else:
@@ -249,7 +275,9 @@ def main(argv=None, local_only=False):
             return 0
         if args.command == "preflight":
             from aws_preflight import inspect
-            print(json.dumps(inspect(args.aws_target, env, args.config, args.check_inputs), indent=2))
+            with ops_log.phase("Personal input preflight" if args.check_inputs else "Repository example preflight"):
+                report = inspect(args.aws_target, env, args.config, args.check_inputs)
+            print(json.dumps(report, indent=2))
             return 0
         require_tools(args.command)
         driver = local.Driver(args)

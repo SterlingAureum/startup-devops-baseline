@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 import re
 
+import ops_log
+
 from aws_database import BUCKET, SECRET, DURABLE, DATABASE_MOVES, original
 from configuration import ROOT, OpsError, require
 
@@ -37,21 +39,32 @@ def initialize_backend(run, terraform, tfenv, root, backend, base):
         raise OpsError(f"{error}\nCheck the S3 backend file, region and credentials. "
                        "For a new state bucket, run state-bootstrap first.") from error
 
+    if backend["type"] == "s3" and tfenv.get("TF_DATA_DIR"):
+        location = initialized_s3(tfenv["TF_DATA_DIR"])
+        if location:
+            ops_log.event("backend", f"Initialized {location}")
 
-def backend_summary(backend, base, data_dir):
-    path = backend_path(backend, base)
-    if backend["type"] == "local":
-        return f"Local state path: {path}"
-    # Use Terraform's initialized metadata. Never print the full backend config.
+
+def initialized_s3(data_dir):
+    # Terraform metadata can include credentials. Select only public backend identifiers.
     try:
         config = json.loads((Path(data_dir) / "terraform.tfstate").read_text())["backend"]["config"]
         address = f"s3://{config['bucket']}/{config['key']}"
         key = config.get("kms_key_id")
     except (OSError, KeyError, TypeError, ValueError):
+        return None
+    return address + (f" (configured KMS key: {key})" if key else "")
+
+
+def backend_summary(backend, base, data_dir):
+    path = backend_path(backend, base)
+    if backend["type"] == "local":
+        return f"Local state path: {path}"
+    location = initialized_s3(data_dir)
+    if location is None:
         return f"Shared S3 backend retained. See backend configuration: {path}"
-    return (f"Shared state backend retained: {address}"
-            + (f" (configured KMS key: {key})" if key else "")
-            + ". Foundation ownership and account-wide residual resources were not checked.")
+    return (f"Shared state backend retained: {location}. "
+            "Foundation ownership and account-wide residual resources were not checked.")
 
 
 def snapshot(raw, stage, cluster, account, region, *, pulled=False):

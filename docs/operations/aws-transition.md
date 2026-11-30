@@ -17,6 +17,31 @@ The example intentionally reports `runtime_access_requested: false`. Each result
 The existing Terraform validate job checks provider schemas. The existing render job
 checks the effective application chart and release identity.
 
+### Read a lifecycle run
+
+For the personal input check, run:
+
+```bash
+python3 scripts/ops/cli.py preflight --env aws-dev --check-inputs --verbose
+```
+
+AWS command traces go to stderr. The preflight report remains JSON on stdout.
+The default trace identifies the selected files and backend, Terraform and cluster
+changes, tool results and elapsed time. Add `--verbose` to include successful
+read-only calls such as `terraform state pull` and Kubernetes status queries.
+Neither mode echoes subprocess input, state snapshots, Secret values or patch
+bodies. A redaction marker denotes omitted arguments. Terraform's interactive
+plan, apply and provider diagnostics still use their native output.
+
+`[run]` is an invocation during this run. `[ok]` confirms that command or stage.
+`[result]` gives the outcome of the selected operation. Without cluster-name
+confirmation, `up` ends at preview. Its `[next]` command creates a **fresh** plan.
+A failed apply can leave resources in the selected state. If apply succeeds
+and GitOps deployment fails, the operation reports failure and identifies the
+completed apply. Use the dedicated kubeconfig path printed after it was written
+to inspect the running cluster. The standalone stack entry also accepts
+`--verbose` when called with Terraform output on stdin.
+
 ### Select an inventory entry
 
 `--config` selects the inventory and `--env` selects an exact key under

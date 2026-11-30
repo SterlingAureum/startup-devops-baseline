@@ -2,6 +2,7 @@
 import json
 import subprocess
 
+import ops_log
 from aws_database import DURABLE, original
 from configuration import require
 
@@ -61,10 +62,10 @@ def check_plan(plan, g, *, adding_database=False):
 
 def provision(g, terraform, tfenv, variables, plan_path, folder, confirm, *, implicit=(), adding_database=False):
     print(f"Planning infrastructure for {g.context} with {variables}", flush=True)
-    subprocess.run(terraform + ["plan", "-input=false", "-lock-timeout=60s", "-var-file=" + str(variables), *implicit,
+    ops_log.invoke(subprocess.run, terraform + ["plan", "-input=false", "-lock-timeout=60s", "-var-file=" + str(variables), *implicit,
                                 "-out=" + str(plan_path)], env=dict(tfenv, TF_IN_AUTOMATION="1"), check=True)
     print(f"Temporary plan available during this run: {plan_path}", flush=True)
-    raw = subprocess.run(terraform + ["show", "-json", str(plan_path)], env=tfenv, check=True,
+    raw = ops_log.invoke(subprocess.run, terraform + ["show", "-json", str(plan_path)], env=tfenv, check=True,
                          stdout=subprocess.PIPE, text=True)
     vpc = check_plan(json.loads(raw.stdout), g, adding_database=adding_database)
     if vpc:
@@ -76,5 +77,6 @@ def provision(g, terraform, tfenv, variables, plan_path, folder, confirm, *, imp
     if confirm is None:
         return
     print(f"Applying the checked infrastructure plan for {g.context}", flush=True)
-    subprocess.run(terraform + ["apply", "-input=false", "-lock-timeout=60s", str(plan_path)], env=tfenv, check=True)
+    with ops_log.phase("Apply checked Terraform plan", failure="Infrastructure may be partially changed. Inspect a fresh plan."):
+        ops_log.invoke(subprocess.run, terraform + ["apply", "-input=false", "-lock-timeout=60s", str(plan_path)], env=tfenv, check=True)
     print(f"AWS infrastructure apply complete for {g.context}.", flush=True)

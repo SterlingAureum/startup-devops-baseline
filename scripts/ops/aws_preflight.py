@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
+import ops_log
 from aws_state import backend_path, local_snapshot
 from configuration import ROOT, OpsError, UniqueLoader, load_yaml, require
 
@@ -112,7 +113,7 @@ def local_file(value, config_dir):
 def kustomize(path):
     source = (ROOT / path).resolve()
     require(source.is_relative_to(ROOT) and source.is_dir(), "Missing repository Kustomize directory")
-    result = subprocess.run(["kubectl", "kustomize", str(source)], check=True, text=True,
+    result = ops_log.invoke(subprocess.run, ["kubectl", "kustomize", str(source)], check=True, text=True,
                             capture_output=True, timeout=90)
     return list(yaml.load_all(result.stdout, Loader=UniqueLoader))
 
@@ -240,6 +241,8 @@ def inspect_infrastructure(selected, env, config_path, personal):
     else:
         path = backend_path(settings, config_dir)
         state_info["state_address"] = str(path)
+    ops_log.event("input", f"tfvars={variables} backend={declared_backend} "
+                  f"{'config_file' if declared_backend == 's3' else 'state_file'}={path}")
     values = deployment_inputs(root, variables)
     cluster = cluster_name(values, short, aws["region"])
     if personal:
@@ -272,7 +275,11 @@ def inspect(selected, env, config_path, personal=False):
     require(all(type(v) is int for v in sizes.values()) and 0 <= sizes["min"] <= sizes["desired"] <= sizes["max"]
             and sizes["max"] >= 1, "Check min/desired/max node capacity in the selected var-file")
     if personal:
-        check_private_vars(values, env["aws"]["expected_account_id"], cluster)
+        try:
+            check_private_vars(values, env["aws"]["expected_account_id"], cluster)
+        except OpsError as error:
+            path = local_file(env["terraform"]["variables_file"], config_path.expanduser().resolve().parent)
+            raise OpsError(f"{path}: {error}") from error
     blockers = []
     if not personal:
         if values.get("eks_endpoint_public_access") and not values.get("eks_public_access_cidrs"):

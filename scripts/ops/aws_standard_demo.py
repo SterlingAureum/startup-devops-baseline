@@ -174,8 +174,8 @@ def seed_database(g, out, adopt=None, *, refresh=True):
     arn = out["external_secrets_secret_arn"]
     version = database_version(g, arn, key, value, adopt)
     ns = "startup-apps"
-    refresh = str(time.time_ns())
-    g.k("-n", ns, "annotate", EXTERNAL, "force-sync=" + refresh, "--overwrite")
+    sync_token = str(time.time_ns())
+    g.k("-n", ns, "annotate", EXTERNAL, "force-sync=" + sync_token, "--overwrite")
 
     def synced():
         target = g.obj(ns, "secret/demo-api-postgresql") or {}
@@ -183,8 +183,8 @@ def seed_database(g, out, adopt=None, *, refresh=True):
     g.until("ESO target DATABASE_URL to match the current CNPG app Secret", synced)
     g.ready(ns, EXTERNAL)
     after = g.obj(ns, EXTERNAL) or {}
-    if after.get("metadata", {}).get("annotations", {}).get("force-sync") == refresh:
-        patch = [{"op": "test", "path": "/metadata/annotations/force-sync", "value": refresh},
+    if after.get("metadata", {}).get("annotations", {}).get("force-sync") == sync_token:
+        patch = [{"op": "test", "path": "/metadata/annotations/force-sync", "value": sync_token},
                  {"op": "remove", "path": "/metadata/annotations/force-sync"}]
         g.k("-n", ns, "patch", EXTERNAL, "--type=json", "-p", json.dumps(patch))
     latest = g.obj("data-platform", "secret/postgresql-baseline-app") or {}

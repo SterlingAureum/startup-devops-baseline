@@ -96,16 +96,22 @@ class AwsDeployTests(unittest.TestCase):
         name = "example-dev/demo-api/postgresql"
         external = {"spec": {"secretStoreRef": {"kind": "SecretStore", "name": "aws-secrets-manager"}, "target": {"name": "demo-api-postgresql"}, "data": [{"secretKey": "DATABASE_URL",
                     "remoteRef": {"key": name, "property": "DATABASE_URL", "version": "AWSCURRENT"}}]}}
-        g.obj.side_effect = [{"data": {"DATABASE_URL": "old"}}, {"data": {"DATABASE_URL": value}}, {}, g.exists.return_value]
-        def wait(description, read):
-            self.assertFalse(read())
-            self.assertTrue(read())
-        g.until.side_effect = wait
-        g.aws.return_value = '{"VersionIdsToStages":{"current":["AWSCURRENT"]}}'
-        with patch.object(demo, "database_version", return_value="current"), \
-                patch.object(demo, "wait_for_consumer", return_value=external), patch.object(demo, "refresh_consumers") as restart:
-            demo.seed_database(g, {"external_secrets_secret_name": name, "external_secrets_secret_arn": "arn"})
-            restart.assert_called_once_with(g, "current")
+        outputs = {"external_secrets_secret_name": name, "external_secrets_secret_arn": "arn"}
+        for refresh in (False, True):
+            g.obj.side_effect = [{"data": {"DATABASE_URL": "old"}}, {"data": {"DATABASE_URL": value}}, {}, g.exists.return_value]
+            def wait(description, read):
+                self.assertFalse(read())
+                self.assertTrue(read())
+            g.until.side_effect = wait
+            g.aws.return_value = '{"VersionIdsToStages":{"current":["AWSCURRENT"]}}'
+            with patch.object(demo, "database_version", return_value="current"), \
+                    patch.object(demo, "wait_for_consumer", return_value=external), patch.object(demo, "refresh_consumers") as restart:
+                version = demo.seed_database(g, outputs, refresh=refresh)
+                self.assertEqual(version, "current")
+                if refresh:
+                    restart.assert_called_once_with(g, "current")
+                else:
+                    restart.assert_not_called()
 
     def test_workload_restart_is_versioned_and_idempotent_for_both_kinds(self):
         for is_rollout in (True, False):

@@ -6,18 +6,7 @@ directly. Routine environment teardown keeps the shared foundation.
 
 ## First installation in an empty account
 
-From the repository root, use a fresh, dedicated checkout for the foundation.
-The root uses the local backend by default. Use a durable private
-directory for the bootstrap state and inputs. From subsequent shells, select
-the same directory and state path.
-
-```bash
-umask 077
-root=infra/terraform/aws/state-bootstrap
-foundation_dir="$HOME/.local/state/startup-devops-baseline/state-bootstrap"
-mkdir -p "$foundation_dir"
-cp -n "$root/terraform.tfvars.example" "$foundation_dir/bootstrap.tfvars"
-```
+The foundation uses local state by default. Keep its private inputs and state together.
 
 ### Lifecycle CLI
 
@@ -26,14 +15,25 @@ bucket, copy the environment example from `infra/terraform/aws/backend-config/`
 and configure its actual bucket, key, region and account. Run the ordinary
 environment commands directly in either case.
 
-For a new shared bucket, prepare the private tfvars above. Choose the bucket
-name, region and encryption there. In the personal inventory select the operator
-profile and expected account, set the environment backend to `type: s3` and
-give it a private `config_file` path. From the repository root run:
+For a new shared bucket, initialize the private inputs from the repository root:
 
 ```bash
-python3 scripts/ops/cli.py state-bootstrap --env aws-dev --bootstrap-vars "$foundation_dir/bootstrap.tfvars"
+python3 scripts/ops/cli.py state-bootstrap --env aws-dev --init-config
 ```
+
+This copies `infra/terraform/aws/state-bootstrap/terraform.tfvars.example` to
+`~/.local/state/startup-devops-baseline/state-bootstrap/<account>/<region>/bootstrap.tfvars`
+if absent. Existing inputs are preserved. Edit the printed file to select a
+globally unique bucket name, the region and the encryption mode (default SSE-S3).
+In the inventory set the environment backend to `type: s3` and select its
+`config_file`. Then run:
+
+```bash
+python3 scripts/ops/cli.py state-bootstrap --env aws-dev
+```
+
+When using an existing custom directory or a second foundation, pass
+`--bootstrap-vars /path/to/bootstrap.tfvars` on every invocation.
 
 Terraform shows its plan and prompts before apply. The command uses
 `bootstrap.tfstate` beside the tfvars and writes dev's backend from the actual
@@ -44,7 +44,7 @@ original backend. To export test from the same local foundation (or retry a
 file export after apply), select S3 and a distinct config_file for test and run:
 
 ```bash
-python3 scripts/ops/cli.py state-bootstrap --env aws-test --bootstrap-vars "$foundation_dir/bootstrap.tfvars" --export-only
+python3 scripts/ops/cli.py state-bootstrap --env aws-test --export-only
 ```
 
 The exporter reuses identical files and preserves differing files for review.
@@ -53,6 +53,16 @@ native backend options in the private file as needed. Continue with the ordinary
 environment lifecycle. The environment destroy command reports its backend.
 
 ### Direct Terraform
+
+From the repository root, prepare a private directory for the native workflow:
+
+```bash
+umask 077
+root=infra/terraform/aws/state-bootstrap
+foundation_dir="$HOME/.local/state/startup-devops-baseline/state-bootstrap"
+mkdir -p "$foundation_dir"
+cp -n "$root/terraform.tfvars.example" "$foundation_dir/bootstrap.tfvars"
+```
 
 Set the bucket name, region and tags in the private tfvars. The new-install
 example selects SSE-S3. Select your AWS profile and check the caller account,

@@ -3,7 +3,7 @@ project_name = "startup-devops-baseline"
 
 # Must be globally unique. Keep the real value in an ignored private tfvars
 # file and do not include account identity, operator identity, or credentials.
-state_bucket_name = "replace-with-globally-unique-state-bucket-name"
+state_bucket_name = "" # Required: set your globally unique bucket name.
 
 state_encryption = "sse-s3"
 # To reuse a key, select "existing-kms" and set existing_kms_key_arn.

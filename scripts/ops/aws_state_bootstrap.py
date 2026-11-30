@@ -1,13 +1,14 @@
 """Provision a shared state foundation and publish one environment's backend file."""
 import json
 import os
+from pathlib import Path
 import subprocess
 import tempfile
 
 import ops_log
 from aws_preflight import backend_type
 from aws_state import backend_path
-from configuration import ROOT, require
+from configuration import ROOT, init_private_file, require
 
 
 def publish(path, values):
@@ -29,27 +30,38 @@ def publish(path, values):
 
 
 def bootstrap(args, env):
+    aws = env["aws"]
+    account = aws["expected_account_id"]
+    default_dir = Path.home() / ".local/state/startup-devops-baseline/state-bootstrap" / account / aws["region"]
+    variables = (args.bootstrap_vars or default_dir / "bootstrap.tfvars").expanduser().absolute()
+    state = variables.resolve().with_name("bootstrap.tfstate")
+    root = ROOT / "infra/terraform/aws/state-bootstrap"
+    require(variables.resolve() != state, "Select separate bootstrap variables and state files")
     backend = env["terraform"]["backend"]
-    require(backend["type"] == "s3", "Select type: s3 and config_file for the destination environment")
-    target = backend_path(backend, args.config.expanduser().resolve().parent)
-    variables = args.bootstrap_vars.expanduser().resolve()
-    state = variables.with_name("bootstrap.tfstate")
-    require(variables.is_file() and variables != state, f"Supply the foundation tfvars file: {variables}")
-    require(target not in (variables, state), "Select a separate environment backend file")
+    target = None
+    if backend["type"] == "s3":
+        target = backend_path(backend, args.config.expanduser().resolve().parent)
+        require(target not in (variables.resolve(), state), "Select a separate environment backend file")
+    else:
+        require(args.init_config, "Select type: s3 and config_file for the destination environment")
     if args.dry_run:
         print(json.dumps({"environment": args.env, "command": "state-bootstrap", "executed": False,
+                          "init_config": args.init_config, "bootstrap_vars": str(variables),
                           "export_only": args.export_only, "foundation_state": str(state),
-                          "backend_config_file": str(target)}, indent=2))
+                          "backend_config_file": str(target) if target else None}, indent=2))
         return
+    if args.init_config:
+        created = init_private_file(variables, root / "terraform.tfvars.example")
+        print(("Created bootstrap configuration: " if created else "Existing bootstrap configuration: ") + str(variables))
+        print("Review the bucket name, region and encryption before running state-bootstrap without --init-config.")
+        return
+    require(variables.is_file(), f"Missing bootstrap tfvars at {variables}. Run state-bootstrap with --init-config or supply --bootstrap-vars FILE.")
     ops_log.event("file", f"Selected foundation state: {state}")
     ops_log.event("file", f"Environment backend destination: {target}")
     if args.export_only:
         require(state.is_file(), f"Foundation state missing at {state}")
-    root = ROOT / "infra/terraform/aws/state-bootstrap"
     require(backend_type(root) == "local",
             "This command uses local foundation state. Reopen remote foundation state with its native backend.")
-    aws = env["aws"]
-    account = aws["expected_account_id"]
     settings = dict(os.environ, TF_WORKSPACE="default")
     if aws.get("profile"):
         settings["AWS_PROFILE"] = aws["profile"]

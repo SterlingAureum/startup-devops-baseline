@@ -51,7 +51,9 @@ def parser():
     value.add_argument("--node-image")
     value.add_argument("--argocd-manifest")
     value.add_argument("--bootstrap-vars", type=Path, help="state-bootstrap: private foundation tfvars")
-    value.add_argument("--export-only", action="store_true", help="state-bootstrap: write the selected backend from existing local foundation state")
+    modes = value.add_mutually_exclusive_group()
+    modes.add_argument("--init-config", action="store_true", help="state-bootstrap: create private bootstrap.tfvars if missing, then exit")
+    modes.add_argument("--export-only", action="store_true", help="state-bootstrap: write the selected backend from existing local foundation state")
     value.add_argument("--confirm")
     value.add_argument("--adopt-demo-secret-version", metavar="AWSCURRENT_VERSION_ID",
                        help="AWS dev/test deploy/up: transfer this exact existing standard demo DB version to CLI management")
@@ -210,8 +212,8 @@ def dispatch(args, local_only):
     requested_revision = args.revision
     args.aws_target = None
     try:
-        require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only),
-                "--bootstrap-vars and --export-only apply only to state-bootstrap")
+        require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only or args.init_config),
+                "--bootstrap-vars, --init-config and --export-only apply only to state-bootstrap")
         if args.command == "init-config":
             if args.dry_run:
                 print(json.dumps({"inventory": str(args.config.expanduser().absolute()), "executed": False}))
@@ -225,11 +227,15 @@ def dispatch(args, local_only):
                           f"expected_account={env['aws']['expected_account_id']}")
         if args.command == "state-bootstrap":
             from aws_state_bootstrap import bootstrap
-            require(args.bootstrap_vars, "Specify --bootstrap-vars FILE")
             if args.dry_run:
                 bootstrap(args, env)
                 return 0
-            with ops_log.phase("Export backend" if args.export_only else "State bootstrap"):
+            phase = "State bootstrap"
+            if args.init_config:
+                phase = "Initialize bootstrap configuration"
+            elif args.export_only:
+                phase = "Export backend"
+            with ops_log.phase(phase):
                 bootstrap(args, env)
             return 0
         selection = {"environment": args.env, "driver": env["driver"],

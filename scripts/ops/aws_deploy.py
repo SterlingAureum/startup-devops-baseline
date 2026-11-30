@@ -15,6 +15,7 @@ import time
 
 import yaml
 
+import ops_log
 from aws_retention import live_database_storage
 from aws_database import database_variables
 from aws_cnpg import wait_for_cnpg
@@ -40,9 +41,9 @@ def deployment_phases(mode):
 
 
 def run(argv, env, data=None, private=False):
-    result = subprocess.run(argv, input=data, text=True, capture_output=True, env=env)
+    result = ops_log.invoke(subprocess.run, argv, private=private, input=data, text=True, capture_output=True, env=env)
     if result.returncode:
-        detail = "private payload suppressed" if private else result.stderr.strip()
+        detail = ops_log.error_detail(argv, result.stderr, private=private)
         raise OpsError(f"{argv[0]} failed: {detail}")
     return result.stdout
 
@@ -85,13 +86,19 @@ class Cluster:
 
     def until(self, description, read):
         print("Waiting for " + description, flush=True)
-        deadline = time.monotonic() + self.timeout
+        started = time.monotonic()
+        deadline = started + self.timeout
+        heartbeat = started + 60
         while True:
             value = read()
             if value:
                 return value
-            if time.monotonic() >= deadline:
+            now = time.monotonic()
+            if now >= deadline:
                 raise OpsError(f"Timed out: {description}. Inspect Applications and events with {self.path}")
+            if now >= heartbeat:
+                ops_log.event("wait", f"{description} ({now - started:.0f}s elapsed)")
+                heartbeat = now + 60
             time.sleep(5)
 
     def exists(self, ns, resource):
@@ -102,6 +109,8 @@ class Cluster:
         self.k("-n", ns, "wait", "--for=condition=" + condition, resource, f"--timeout={self.timeout}s")
 
     def apply(self, document):
+        metadata = document["metadata"]
+        ops_log.event("target", f"Apply {document['kind']} {metadata.get('namespace', '')}/{metadata['name']}")
         self.k("apply", "-f", "-", data=json.dumps(document))
 
     def namespace(self, name, labels=None):
@@ -265,12 +274,14 @@ def operator_cluster(env, name):
 
 
 def deploy(selected, env, config, adopt=None, *, operation="deploy", confirm=None):
-    report = inspect(selected, env, config, personal=True)
+    with ops_log.phase("Check personal deployment inputs"):
+        report = inspect(selected, env, config, personal=True)
     require(operation in ("plan", "create", "up", "deploy"), "Unknown AWS provisioning operation")
     require(confirm is None or (operation in ("up", "create") and confirm == report["cluster"]),
             "Provisioning requires --confirm " + report["cluster"])
     require(not adopt or report.get("database_mode") != "none", "Demo credential adoption requires CNPG")
     g = operator_cluster(env, report["cluster"])
+    ops_log.event("target", f"cluster={g.context} verified_account={env['aws']['expected_account_id']}")
     with lifecycle_lock(env["aws"]["expected_account_id"], env["aws"]["region"], g.context) as folder:
         deploy_stack(g, report, env, config, folder, adopt, operation=operation, confirm=confirm)
 
@@ -283,7 +294,7 @@ def deploy(selected, env, config, adopt=None, *, operation="deploy", confirm=Non
                 command.extend(["--adopt-demo-secret-version", adopt])
             command.extend(["--confirm", g.context])
             print("To generate a new plan and immediately apply it after CLI checks, run:")
-            print(shlex.join(command))
+            print("[next] " + shlex.join(command))
 
 
 @contextmanager
@@ -293,12 +304,15 @@ def deployment_workspace():
         print(f"Temporary Terraform working directory (this run only): {directory.name}", flush=True)
         yield directory.name
     finally:
+        already_failing = sys.exc_info()[0] is not None
         try:
             directory.cleanup()
         except OSError:
             print(f"Temporary directory cleanup failed. Inspect {directory.name}", file=sys.stderr, flush=True)
-            raise
-        print("Temporary working directory removed. No plan file retained there.", flush=True)
+            if not already_failing:
+                raise
+        else:
+            print("Temporary working directory removed. No plan file retained there.", flush=True)
 
 
 def deploy_stack(g, report, env, config, folder, adopt=None, *, operation="deploy", confirm=None):
@@ -330,9 +344,12 @@ def deploy_stack(g, report, env, config, folder, adopt=None, *, operation="deplo
                       and report.get("database_mode", "cnpg") == "cnpg")
             if confirm is None:
                 return
-        outputs = json.loads(run(terraform + ["output", "-json"], tfenv, private=True))
-        out = {key: value["value"] for key, value in outputs.items()}
-        apply_outputs(g, report, env, out, folder, Path(tmp), adopt, operation=operation)
+        stage = "Verify cluster connection" if operation == "create" else "Verify connection and deploy GitOps stack"
+        hint = "Terraform apply completed in this run." if confirm else "Inspect the selected cluster."
+        with ops_log.phase(stage, failure=hint):
+            outputs = json.loads(run(terraform + ["output", "-json"], tfenv, private=True))
+            out = {key: value["value"] for key, value in outputs.items()}
+            apply_outputs(g, report, env, out, folder, Path(tmp), adopt, operation=operation)
 
 
 def apply_outputs(g, report, env, out, folder, tmp, adopt, *, operation="deploy"):

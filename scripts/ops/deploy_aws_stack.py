@@ -8,6 +8,7 @@ import sys
 import tempfile
 from urllib.parse import urlsplit
 
+import ops_log
 from aws_deploy import apply_outputs, lifecycle_lock, operator_cluster
 from aws_preflight import kustomize
 from configuration import (ROOT, OpsError, delivery_target, environment, load_yaml,
@@ -59,9 +60,11 @@ def main():
     parser.add_argument("--config", type=Path, default=personal_inventory())
     parser.add_argument("--env", required=True)
     parser.add_argument("--adopt-demo-secret-version")
+    parser.add_argument("--verbose", action="store_true", help="Include read-only command traces on stderr")
     args = parser.parse_args()
     try:
-        deploy_outputs(args.config, args.env, sys.stdin, args.adopt_demo_secret_version)
+        with ops_log.session(args.env, "deploy", args.verbose), ops_log.phase("Deploy GitOps stack from stdin outputs"):
+            deploy_outputs(args.config, args.env, sys.stdin, args.adopt_demo_secret_version)
     except (OpsError, ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Deployment failed: {error}\n")
 

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 
+import ops_log
 from aws_deploy import Cluster, lifecycle_lock, reopen_receipt, run
 from aws_dev_network import release_network
 from aws_preflight import execution_root, inspect_infrastructure, local_file
@@ -353,6 +354,7 @@ def destroy(selected, env, config, confirm, retain=False):
         role = aws["role_arn"].rsplit("/", 1)[-1]
         require(caller["Arn"].startswith(f"arn:aws:sts::{caller['Account']}:assumed-role/{role}/"),
                 "Select credentials for the configured operator role")
+    ops_log.event("target", f"cluster={name} verified_account={caller['Account']}")
     with lifecycle_lock(caller["Account"], aws["region"], name) as folder, tempfile.TemporaryDirectory(prefix="aws-destroy-") as tmp:
         tf = env["terraform"]
         tfenv = destroy_tfenv(g, tmp)
@@ -394,7 +396,7 @@ def refresh_missing(terraform, tfcmd, tfenv, tmp, tf, base, mode, missing, keep,
     before = json.loads(terraform("state", "pull"))
     require((before["lineage"], before["serial"]) == state_id,
             "Selected state changed since storage inspection. Rerun destroy preview.")
-    subprocess.run(tfcmd + ["apply", "-input=false", "-lock-timeout=60s", plan], env=tfenv, check=True)
+    ops_log.invoke(subprocess.run, tfcmd + ["apply", "-input=false", "-lock-timeout=60s", plan], env=tfenv, check=True)
     targets, remaining = partition(json.loads(terraform("state", "pull")))
     require(not targets and remaining == keep - missing, "Review state after refreshing absent database storage")
     print("State refreshed. Verified missing addresses removed; no AWS deletion requested.")
@@ -507,7 +509,7 @@ def session(g, env, config, confirm, folder, tmp, retain=False, *, database_mode
         return check_plan(json.loads(terraform("show", "-json", plan)), addresses, owner)
 
     def apply():
-        subprocess.run(tfcmd + ["apply", "-input=false", "-lock-timeout=60s", plan], env=tfenv, check=True)
+        ops_log.invoke(subprocess.run, tfcmd + ["apply", "-input=false", "-lock-timeout=60s", plan], env=tfenv, check=True)
 
     deletes = review(targets)
     if any(a.startswith("module.vpc.") for a in targets):

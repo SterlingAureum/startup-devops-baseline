@@ -3,8 +3,9 @@ import json
 import subprocess
 
 import ops_log
-from aws_database import DURABLE, original
-from configuration import require
+from aws_database import DURABLE, SECRET, original
+from aws_retention import describe_secret
+from configuration import OpsError, require
 
 PHASES = ["verify personal inputs and AWS caller", "initialize the selected backend in the default workspace",
           "plan the selected root with the inventory variables and check resource actions"]
@@ -17,12 +18,16 @@ def check_plan(plan, g, *, adding_database=False):
     cluster = None
     vpc = None
     creating_vpc = False
+    new_secret = None
     for item in plan["resource_changes"]:
         change = item["change"]
         actions = change["actions"]
         allowed = (["no-op"], ["read"]) if item["mode"] == "data" else (["no-op"], ["create"], ["update"])
         require(actions in allowed and not change.get("importing"),
                 f"Review infrastructure change outside create/update: {item['address']} {actions}")
+        if original(item["address"]) == SECRET and actions == ["create"]:
+            new_secret = (change.get("after") or {}).get("name")
+            require(new_secret == g.context + "/demo-api/postgresql", "Unexpected planned database secret name")
         if original(item["address"]) in DURABLE and actions == ["update"]:
             before_tags = (change["before"] or {}).get("tags") or {}
             after_tags = (change["after"] or {}).get("tags") or {}
@@ -57,6 +62,12 @@ def check_plan(plan, g, *, adding_database=False):
     if creating_vpc:
         matches = json.loads(g.aws("ec2", "describe-vpcs", "--filters", "Name=tag:Name,Values=" + g.context + "-vpc"))["Vpcs"]
         require(not matches, "Same-name VPC already exists outside this creation plan; check the selected state")
+    if new_secret:
+        metadata = describe_secret(g, new_secret, g.env["AWS_REGION"])
+        if metadata is not None:
+            status = "scheduled for deletion" if metadata.get("DeletedDate") else "already exists"
+            raise OpsError(f"Database secret {new_secret}: {status}, but Terraform plans to create it. "
+                    "Review its owning state and consumers before retrying. No plan applied.")
     return vpc
 
 

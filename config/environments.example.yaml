@@ -60,7 +60,7 @@ environments:
         #   python3 scripts/ops/cli.py state-bootstrap --env aws-dev --init-config
         # Edit the printed bootstrap.tfvars (bucket name, region, encryption), then run:
         #   python3 scripts/ops/cli.py state-bootstrap --env aws-dev
-        # Terraform prompts before apply. The CLI writes config_file from the outputs.
+        # For a new foundation choose an unused config_file; the CLI creates it after apply.
         # For an existing local foundation use --export-only and its original bootstrap vars path.
         # Each root needs its own state key, even when the bucket is shared.
   aws-test:
@@ -89,6 +89,6 @@ environments:
         #   python3 scripts/ops/cli.py state-bootstrap --env aws-test --init-config
         # Edit the printed bootstrap.tfvars (bucket name, region, encryption), then run:
         #   python3 scripts/ops/cli.py state-bootstrap --env aws-test
-        # Terraform prompts before apply. The CLI writes config_file from the outputs.
+        # For a new foundation choose an unused config_file; the CLI creates it after apply.
         # For an existing local foundation use --export-only and its original bootstrap vars path.
         # Each root needs its own state key, even when the bucket is shared.

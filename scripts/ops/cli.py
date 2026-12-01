@@ -94,7 +94,7 @@ def configure(args, local_only=False):
                 "AWS preflight and lifecycle commands require a standard personal dev or test Terraform root")
         require(args.command in ("show", "preflight", "plan", "create", "up", "deploy", "destroy", "state-bootstrap"),
                 "Supported AWS operations: show/preflight/plan/create/up/deploy/destroy on personal dev/test")
-        require(args.confirm is None or args.command in ("create", "up", "destroy"), "AWS --confirm applies to create, up or destroy")
+        require(args.confirm is None or args.command in ("create", "up", "destroy", "state-bootstrap"), "AWS --confirm applies to create, up, destroy or state-bootstrap")
         require(not any(getattr(args, key) is not None for key in ("cluster", "repo_url", "revision", "timeout", "http_port", "https_port", "node_image", "argocd_manifest", "kubeconfig_file")), "AWS inspection does not accept kind command overrides")
         return env
     if args.command == "state-bootstrap":
@@ -219,6 +219,8 @@ def main(argv=None, local_only=False):
         status = dispatch(args, local_only)
         if args.aws_target and not args.dry_run and args.command != "show":
             preview = args.command in ("plan", "create", "up", "destroy") and args.confirm is None
+            if args.command == "state-bootstrap":
+                preview = args.confirm is None and not (args.init_config or args.export_only)
             outcome = "preview completed" if preview else "completed"
             if status:
                 outcome = "interrupted" if status == 130 else "failed"
@@ -244,6 +246,8 @@ def dispatch(args, local_only):
             ops_log.event("target", f"inventory={args.config.expanduser().resolve()} region={env['aws']['region']} "
                           f"expected_account={env['aws']['expected_account_id']}")
         if args.command == "state-bootstrap":
+            require(args.confirm is None or not (args.init_config or args.export_only),
+                    "--confirm cannot be combined with --init-config or --export-only")
             from aws_state_bootstrap import bootstrap
             if args.dry_run:
                 bootstrap(args, env)

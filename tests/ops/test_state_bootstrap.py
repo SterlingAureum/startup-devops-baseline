@@ -61,11 +61,17 @@ class StateBootstrapTests(unittest.TestCase):
                         if stage == "test":
                             args.append("--export-only")
                         with patch("aws_state_bootstrap.subprocess.run") as run, patch(
-                            "aws_state_bootstrap.subprocess.check_output", return_value=json.dumps(outputs)
+                            "aws_state_bootstrap.subprocess.check_output", side_effect=lambda cmd, **kw: json.dumps({"variables": {"state_bucket_name": {"value": "fixture"}}} if "show" in cmd else outputs)
                         ):
-                            self.assertEqual(cli.main(args), 0)
+                            if stage == "dev":
+                                self.assertEqual(cli.main(args), 0)
+                                self.assertFalse((base / (stage + ".tfbackend")).exists())
+                                self.assertEqual(cli.main(args + ["--confirm", "wrong"]), 1)
+                                self.assertNotIn("apply", [call.args[0][2] for call in run.call_args_list])
+                                run.reset_mock()
+                            self.assertEqual(cli.main(args + (["--confirm", "fixture"] if stage == "dev" else [])), 0)
                             commands = [call.args[0][2] for call in run.call_args_list]
-                            self.assertEqual(commands, ["init", "apply"] if stage == "dev" else ["init"])
+                            self.assertEqual(commands, ["init", "plan", "apply"] if stage == "dev" else ["init"])
                             path = base / (stage + ".tfbackend")
                             content = path.read_text()
                             self.assertIn(f'key = "{stage}"', content)
@@ -94,7 +100,7 @@ class StateBootstrapTests(unittest.TestCase):
                 read.assert_not_called()
                 (base / "bootstrap.tfstate").touch()
                 change = {"after": {"dev": {"bucket": "new-bucket"}}, "after_unknown": False}
-                read.side_effect = ["{}", json.dumps({"output_changes": {"backend_configuration": change}})]
+                read.side_effect = ["{}", json.dumps({"variables": {"state_bucket_name": {"value": "fixture"}}, "output_changes": {"backend_configuration": change}})]
                 self.assertEqual(cli.main(args), 1)
                 self.assertEqual([c.args[0][2] for c in run.call_args_list], ["init", "plan"])
                 self.assertEqual(target.read_text(), "existing configuration")

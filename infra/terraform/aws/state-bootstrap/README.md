@@ -35,7 +35,8 @@ python3 scripts/ops/cli.py state-bootstrap --env aws-dev
 When using an existing custom directory or a second foundation, pass
 `--bootstrap-vars /path/to/bootstrap.tfvars` on every invocation.
 
-Terraform shows its plan and prompts before apply. The command uses
+The CLI previews a temporary Terraform plan and prints the next command.
+Repeat with `--confirm <state-bucket-name>` to generate and apply a fresh plan. The command uses
 `bootstrap.tfstate` beside the tfvars and writes dev's backend from the actual
 Terraform outputs, including the KMS key when applicable. Back up this state.
 Use a separate directory per independent foundation. For a foundation already

@@ -37,11 +37,18 @@ STEPS = {
 }
 
 
+class SelectEnvironment(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        namespace.env = values
+        namespace.env_defaulted = False
+
+
 def parser():
     value = argparse.ArgumentParser(description=__doc__)
     value.add_argument("command", choices=STEPS)
     value.add_argument("--config", type=Path, default=personal_inventory())
-    value.add_argument("--env", default="local", help="Exact entry name under environments in the selected inventory")
+    value.set_defaults(env="local", env_defaulted=True)
+    value.add_argument("--env", action=SelectEnvironment, help="Exact entry name under environments in the selected inventory")
     value.add_argument("--cluster")
     value.add_argument("--repo-url")
     value.add_argument("--revision", help="Pushed branch/tag/SHA; verify defaults to the deployed pinned commit")
@@ -90,7 +97,18 @@ def configure(args, local_only=False):
         require(args.confirm is None or args.command in ("create", "up", "destroy"), "AWS --confirm applies to create, up or destroy")
         require(not any(getattr(args, key) is not None for key in ("cluster", "repo_url", "revision", "timeout", "http_port", "https_port", "node_image", "argocd_manifest", "kubeconfig_file")), "AWS inspection does not accept kind command overrides")
         return env
-    require(args.command != "state-bootstrap", "state-bootstrap requires an AWS environment")
+    if args.command == "state-bootstrap":
+        reason = ("No --env supplied; defaulted to 'local'." if args.env_defaulted
+                  else f"Selected environment {args.env!r} uses the kind driver.")
+        retry = [sys.executable, "scripts/ops/cli.py", "state-bootstrap", "--env", "aws-dev"]
+        if args.config != personal_inventory():
+            retry.extend(["--config", str(args.config)])
+        if args.bootstrap_vars:
+            retry.extend(["--bootstrap-vars", str(args.bootstrap_vars)])
+        for flag in ("init_config", "export_only", "dry_run", "verbose"):
+            if getattr(args, flag):
+                retry.append("--" + flag.replace("_", "-"))
+        raise OpsError(f"{reason} state-bootstrap requires an AWS environment. Example: {shlex.join(retry)}")
     require(args.command != "plan", "plan requires an AWS environment")
     for argument, section, key in (("cluster", "kind", "cluster"), ("node_image", "kind", "node_image"),
                                    ("http_port", "kind", "http_port"), ("https_port", "kind", "https_port"),

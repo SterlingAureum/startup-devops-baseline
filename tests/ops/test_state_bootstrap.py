@@ -77,6 +77,28 @@ class StateBootstrapTests(unittest.TestCase):
                             self.assertEqual(path.read_text(), "private overrides")
                             path.unlink()
 
+    def test_existing_destination_stops_before_apply(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            config = base / "inventory.yaml"
+            inventory = yaml.safe_load((ROOT / "config/environments.example.yaml").read_text())
+            inventory["environments"]["aws-dev"]["terraform"]["backend"] = {"type": "s3", "config_file": "dev.tfbackend"}
+            config.write_text(yaml.safe_dump(inventory))
+            (base / "bootstrap.tfvars").touch()
+            target = base / "dev.tfbackend"
+            target.write_text("existing configuration")
+            args = ["state-bootstrap", "--config", str(config), "--env", "aws-dev", "--bootstrap-vars", str(base / "bootstrap.tfvars")]
+            with patch("aws_state_bootstrap.subprocess.run") as run, patch("aws_state_bootstrap.subprocess.check_output") as read:
+                self.assertEqual(cli.main(args), 1)
+                run.assert_not_called()
+                read.assert_not_called()
+                (base / "bootstrap.tfstate").touch()
+                change = {"after": {"dev": {"bucket": "new-bucket"}}, "after_unknown": False}
+                read.side_effect = ["{}", json.dumps({"output_changes": {"backend_configuration": change}})]
+                self.assertEqual(cli.main(args), 1)
+                self.assertEqual([c.args[0][2] for c in run.call_args_list], ["init", "plan"])
+                self.assertEqual(target.read_text(), "existing configuration")
+
     def test_summary_only_prints_backend_identifiers(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)

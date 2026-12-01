@@ -11,21 +11,31 @@ from aws_state import backend_path
 from configuration import ROOT, init_private_file, require
 
 
-def publish(path, values):
+def backend_bytes(values):
     def literal(value):
         return json.dumps(value, ensure_ascii=False).replace("${", "$${").replace("%{", "%%{")
 
     content = "".join(f"{key} = {literal(value)}\n" for key, value in sorted(values.items()))
+    return content.encode()
+
+
+def check_existing(path, content):
+    require(path.is_file() and path.read_bytes() == content,
+            f"Backend export conflicts with {path}. Keep the existing file and select an unused config_file in the inventory. "
+            "For an already applied foundation, rerun state-bootstrap with --export-only.")
+
+
+def publish(path, values):
+    content = backend_bytes(values)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent) as tmp:
-        tmp.write(content.encode())
+        tmp.write(content)
         tmp.flush()
         try:
             os.link(tmp.name, path)
             return "created"
         except FileExistsError:
-            require(path.is_file() and path.read_bytes() == content.encode(),
-                    f"Existing backend file differs at {path}. Review it or select another config_file.")
+            check_existing(path, content)
             return "reused"
 
 
@@ -53,6 +63,8 @@ def bootstrap(args, env):
     if args.init_config:
         created = init_private_file(variables, root / "terraform.tfvars.example")
         print(("Created bootstrap configuration: " if created else "Existing bootstrap configuration: ") + str(variables))
+        if target and target.exists():
+            print(f"Backend destination already exists: {target}. For a new foundation select an unused config_file.")
         print("Review the bucket name, region and encryption before running state-bootstrap without --init-config.")
         return
     require(variables.is_file(), f"Missing bootstrap tfvars at {variables}. Run state-bootstrap with --init-config or supply --bootstrap-vars FILE.")
@@ -60,6 +72,12 @@ def bootstrap(args, env):
     ops_log.event("file", f"Environment backend destination: {target}")
     if args.export_only:
         require(state.is_file(), f"Foundation state missing at {state}")
+    if target.exists() and not args.export_only:
+        require(state.is_file(), f"Backend destination already exists: {target}. For a new foundation select an unused config_file.")
+        require(target.is_file(), f"Expected a backend file at {target}")
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent):
+        pass  # Verify that private export files can be created before Terraform runs.
     require(backend_type(root) == "local",
             "This command uses local foundation state. Reopen remote foundation state with its native backend.")
     settings = dict(os.environ, TF_WORKSPACE="default")
@@ -81,9 +99,25 @@ def bootstrap(args, env):
             previous_account = previous.get("foundation_account_id", {}).get("value")
             require(previous_account in (None, account), "Existing foundation belongs to another account")
         if not args.export_only:
-            # Native apply displays its plan and prompts before changing AWS.
-            ops_log.invoke(subprocess.run, terraform + ["apply", f"-var-file={variables}", f"-var=expected_account_id={account}"],
-                           env=settings, check=True)
+            inputs = [f"-var-file={variables}", f"-var=expected_account_id={account}"]
+            if target.exists():
+                # Compare Terraform's planned output, including any changes to the foundation.
+                plan = str(Path(directory) / "bootstrap.tfplan")
+                ops_log.invoke(subprocess.run, terraform + ["plan", "-input=false", *inputs, "-out=" + plan], env=settings, check=True)
+                raw = ops_log.invoke(subprocess.check_output, terraform + ["show", "-json", plan], env=settings)
+                changes = json.loads(raw)["output_changes"]["backend_configuration"]
+                stage = args.aws_target.stage
+                values = (changes.get("after") or {}).get(stage)
+                unknown = changes.get("after_unknown", False)
+                if isinstance(unknown, dict):
+                    unknown = unknown.get(stage, False)
+                require(isinstance(values, dict) and not unknown,
+                        f"Backend output is not fully known before apply. Select an unused config_file instead of {target}.")
+                check_existing(target, backend_bytes(dict(values, allowed_account_ids=[account])))
+                require(input("Apply this Terraform plan? Enter yes: ").strip() == "yes", "Bootstrap apply cancelled")
+                ops_log.invoke(subprocess.run, terraform + ["apply", plan], env=settings, check=True)
+            else:
+                ops_log.invoke(subprocess.run, terraform + ["apply", *inputs], env=settings, check=True)
         outputs = json.loads(ops_log.invoke(subprocess.check_output, terraform + ["output", "-json"], env=settings, stderr=subprocess.PIPE))
     require(outputs.get("foundation_account_id", {}).get("value") == account,
             "Foundation account differs or is missing. Verify the foundation and refresh its outputs.")

@@ -177,6 +177,17 @@ def personal_inventory():
     return Path.home() / ".config/startup-devops-baseline/environments.yaml"
 
 
+def cli_hint(operation, environment_name, config):
+    script = Path("scripts/ops/cli.py")
+    if Path.cwd() != ROOT:
+        script = ROOT / script
+    command = ["python3", str(script), operation, "--env", environment_name]
+    inventory = config.expanduser().resolve()
+    if inventory != personal_inventory().expanduser().resolve():
+        command.extend(["--config", str(inventory)])
+    return command
+
+
 def init_inventory(path):
     return init_private_file(path, EXAMPLE_CONFIG)
 

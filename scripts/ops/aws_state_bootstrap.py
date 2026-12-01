@@ -2,6 +2,8 @@
 import json
 import os
 from pathlib import Path
+import shlex
+import sys
 import subprocess
 import tempfile
 
@@ -100,12 +102,14 @@ def bootstrap(args, env):
             require(previous_account in (None, account), "Existing foundation belongs to another account")
         if not args.export_only:
             inputs = [f"-var-file={variables}", f"-var=expected_account_id={account}"]
+            plan = str(Path(directory) / "bootstrap.tfplan")
+            ops_log.invoke(subprocess.run, terraform + ["plan", "-input=false", *inputs, "-out=" + plan],
+                           env=dict(settings, TF_IN_AUTOMATION="1"), check=True)
+            raw = ops_log.invoke(subprocess.check_output, terraform + ["show", "-json", plan], env=settings)
+            planned = json.loads(raw)
+            bucket = planned["variables"]["state_bucket_name"]["value"]
             if target.exists():
-                # Compare Terraform's planned output, including any changes to the foundation.
-                plan = str(Path(directory) / "bootstrap.tfplan")
-                ops_log.invoke(subprocess.run, terraform + ["plan", "-input=false", *inputs, "-out=" + plan], env=settings, check=True)
-                raw = ops_log.invoke(subprocess.check_output, terraform + ["show", "-json", plan], env=settings)
-                changes = json.loads(raw)["output_changes"]["backend_configuration"]
+                changes = planned["output_changes"]["backend_configuration"]
                 stage = args.aws_target.stage
                 values = (changes.get("after") or {}).get(stage)
                 unknown = changes.get("after_unknown", False)
@@ -114,10 +118,17 @@ def bootstrap(args, env):
                 require(isinstance(values, dict) and not unknown,
                         f"Backend output is not fully known before apply. Select an unused config_file instead of {target}.")
                 check_existing(target, backend_bytes(dict(values, allowed_account_ids=[account])))
-                require(input("Apply this Terraform plan? Enter yes: ").strip() == "yes", "Bootstrap apply cancelled")
-                ops_log.invoke(subprocess.run, terraform + ["apply", plan], env=settings, check=True)
-            else:
-                ops_log.invoke(subprocess.run, terraform + ["apply", *inputs], env=settings, check=True)
+            if args.confirm is None:
+                command = [sys.executable, str(Path(__file__).with_name("cli.py")), "state-bootstrap",
+                           "--config", str(args.config.expanduser().resolve()), "--env", args.env]
+                if args.bootstrap_vars:
+                    command.extend(["--bootstrap-vars", str(variables)])
+                command.extend(["--confirm", bucket])
+                print("Preview complete. To generate and apply a fresh plan, run:")
+                print("[next] " + shlex.join(command))
+                return
+            require(args.confirm == bucket, f"Expected --confirm {bucket} for this state bucket.")
+            ops_log.invoke(subprocess.run, terraform + ["apply", "-input=false", plan], env=settings, check=True)
         outputs = json.loads(ops_log.invoke(subprocess.check_output, terraform + ["output", "-json"], env=settings, stderr=subprocess.PIPE))
     require(outputs.get("foundation_account_id", {}).get("value") == account,
             "Foundation account differs or is missing. Verify the foundation and refresh its outputs.")

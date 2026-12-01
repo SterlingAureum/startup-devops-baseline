@@ -1,14 +1,31 @@
-aws_region   = "us-east-1"
+aws_region = "us-east-1"
+
+# Prefix for IAM policies such as startup-devops-baseline-terraform-state-dev.
+# Use a distinct prefix for a second independent foundation in the same account.
 project_name = "startup-devops-baseline"
 
-# Must be globally unique. Keep the real value in an ignored private tfvars
-# file and do not include account identity, operator identity, or credentials.
-state_bucket_name = "" # Required: set your globally unique bucket name.
+# Required. Choose a globally unique bucket name, e.g. baseline-tfstate-<random-suffix>.
+# Replace the placeholder with lowercase letters or digits. Keep personal identifiers out.
+state_bucket_name = ""
 
+# Default: S3 manages encryption. For this mode, just fill in the bucket name above.
 state_encryption = "sse-s3"
-# To reuse a key, select "existing-kms" and set existing_kms_key_arn.
-# To create a key and alias, select "managed-kms".
+
+# Alternative 1: use an existing KMS key in aws_region. Replace the active
+# state_encryption line above with both lines below and supply your real key ARN.
+# state_encryption     = "existing-kms"
+# existing_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555"
+
+# Alternative 2: let this foundation create and manage the KMS key and alias.
+# Replace the active state_encryption line above with the next line.
+# state_encryption = "managed-kms"
+# Optional: choose an unused alias for a second foundation in the same account and region.
+# state_kms_alias = "alias/team-a-terraform-state"
+
+# Optional S3 object paths inside the bucket. By default the dev state is
+# s3://<bucket>/environments/dev/terraform.tfstate. To change just dev, use:
 # state_key_overrides = { dev = "team-a/dev/terraform.tfstate" }
+# Other roots keep their default paths. Changing a path does not move existing state.
 
 additional_tags = {
   Owner      = "replace-me"

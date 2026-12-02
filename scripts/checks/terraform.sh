@@ -27,4 +27,6 @@ for stage in dev test; do
   terraform -chdir="${TF_ROOT}/environments/${stage}" test -filter=tests/database.tftest.hcl
 done
 
+terraform -chdir="${TF_ROOT}/environments/dev" test -filter=tests/personal-http.tftest.hcl
+
 echo "All Terraform roots validated"

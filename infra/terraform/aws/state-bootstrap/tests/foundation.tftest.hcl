@@ -54,10 +54,35 @@ run "managed_key" {
   assert {
     condition = (
       length(aws_kms_key.state) == 1 && length(aws_kms_alias.state) == 1 &&
+      output.state_kms_alias == "alias/baseline-fixture-state" &&
       contains(keys(output.backend_configuration.dev), "kms_key_id") &&
       output.backend_configuration.dev.key == "environments/dev/terraform.tfstate"
     )
     error_message = "Existing inputs must retain the managed KMS key and state paths."
+  }
+}
+
+run "dotted_bucket_alias" {
+  command = plan
+  variables {
+    state_bucket_name = "team-a.state"
+    state_encryption  = "managed-kms"
+  }
+  assert {
+    condition     = output.state_kms_alias == "alias/team-a_state"
+    error_message = "Dots in bucket names must produce valid KMS aliases."
+  }
+}
+
+run "explicit_legacy_alias" {
+  command = plan
+  variables {
+    state_encryption = "managed-kms"
+    state_kms_alias  = "alias/startup-devops-baseline-terraform-state"
+  }
+  assert {
+    condition     = output.state_kms_alias == var.state_kms_alias
+    error_message = "Explicit alias names must be preserved."
   }
 }
 

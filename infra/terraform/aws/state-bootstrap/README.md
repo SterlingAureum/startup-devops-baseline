@@ -83,6 +83,25 @@ copy its output values into its own private backend file and set
 For both migration directions and reconnecting the CLI, see
 [Personal state lifecycle](PERSONAL_STATE.md).
 
+## Managed key alias on installation and upgrade
+
+With managed-kms, omitting state_kms_alias derives the alias from the bucket.
+For example, team-a.state becomes alias/team-a_state. A custom state_kms_alias
+takes precedence. The backend still uses the key ARN.
+
+Before upgrading an existing managed-kms foundation, read its current alias
+with `terraform output -raw state_kms_alias` in its initialized root and backend.
+Pin that exact value in the original bootstrap.tfvars before planning. For a
+foundation that used the previous default, this is:
+
+```hcl
+state_kms_alias = "alias/startup-devops-baseline-terraform-state"
+```
+
+Check the plan for any unexpected alias replacement. If the previous apply
+stopped before creating the alias, keep the partial state and preview with
+the new default or an unused explicit alias.
+
 ## Existing foundations and encryption
 
 For an existing installation, reopen the original state with its existing

@@ -148,7 +148,7 @@ root, prepare a first private copy with the following commands. The copy skips
 an existing destination.
 
 ```bash
-python3 scripts/ops/cli.py init-config
+python3 scripts/ops/cli.py init-config --env aws-dev
 cp -nT infra/terraform/aws/backend-config/dev.s3.tfbackend.example \
   "$HOME/.config/startup-devops-baseline/aws-dev.tfbackend"
 ```
@@ -326,7 +326,7 @@ The same transition is supported for test using its own GitOps profiles and Terr
 
 ## Check personal inputs
 
-Use your inventory outside Git. If starting fresh, run `python3 scripts/ops/cli.py init-config` and prepare the files named in the selected environment. Relative input paths
+Use your inventory outside Git. If starting fresh, run `python3 scripts/ops/cli.py init-config --env aws-dev` and review the files named in the selected environment. Relative input paths
 resolve from the inventory's directory. Tilde paths resolve from the operator's home.
 Existing personal files may be used directly.
 

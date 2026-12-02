@@ -3,6 +3,7 @@ import ipaddress
 import json
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import shutil
 import tempfile
@@ -12,7 +13,7 @@ import yaml
 
 import ops_log
 from aws_state import backend_path, local_snapshot
-from configuration import ROOT, OpsError, UniqueLoader, load_yaml, require
+from configuration import ROOT, OpsError, UniqueLoader, cli_hint, load_yaml, require
 
 
 def read_inputs(path):
@@ -225,6 +226,9 @@ def inspect_infrastructure(selected, env, config_path, personal):
     aws, tf = env["aws"], env["terraform"]
     config_dir = config_path.expanduser().resolve().parent
     variables = local_file(tf.get("variables_file"), config_dir) if personal else root / "terraform.tfvars.example"
+    if personal and not variables.exists():
+        hint = cli_hint("init-config", selected.inventory_name, config_path)
+        raise OpsError(f"Missing input file: {variables}\n[next] {shlex.join(hint)}")
     declared_backend = backend_type(root)
     settings = tf["backend"]
     require(declared_backend in ("local", "s3"), f"Unsupported backend {declared_backend}")

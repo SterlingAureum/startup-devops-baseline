@@ -18,6 +18,33 @@ import configuration
 
 
 class AwsPreflightTests(unittest.TestCase):
+    def test_init_selected_aws_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            inventory = folder / "inventory.yaml"
+            args = ["init-config", "--config", str(inventory), "--env", "aws-dev"]
+            self.assertEqual(cli.main(args + ["--dry-run"]), 0)
+            self.assertEqual(list(folder.iterdir()), [])
+            self.assertEqual(cli.main(args), 0)
+            variables = folder / "aws-dev.tfvars"
+            template = ROOT / "infra/terraform/aws/environments/dev/terraform.tfvars.example"
+            self.assertEqual(variables.read_bytes(), template.read_bytes())
+            self.assertEqual(variables.stat().st_mode & 0o777, 0o600)
+            variables.write_text("personal edits")
+            self.assertEqual(cli.main(args), 0)
+            self.assertEqual(variables.read_text(), "personal edits")
+            doc = yaml.safe_load(inventory.read_text())
+            entry = doc["environments"]["aws-test"]
+            entry["terraform"]["variables_file"] = "private/test.tfvars.json"
+            entry["terraform"]["backend"] = {"type": "s3", "config_file": "custom.tfbackend"}
+            inventory.write_text(yaml.safe_dump({"schema_version": 2, "environments": {"sandbox": entry}}))
+            original = inventory.read_bytes()
+            args[-1] = "sandbox"
+            self.assertEqual(cli.main(args), 0)
+            self.assertEqual(inventory.read_bytes(), original)
+            self.assertEqual(json.loads((folder / "private/test.tfvars.json").read_text())["environment"], "test")
+            self.assertFalse((folder / "custom.tfbackend").exists())
+
     def test_personal_inputs_and_wrong_target_from_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -37,6 +64,7 @@ class AwsPreflightTests(unittest.TestCase):
             with redirect_stderr(io.StringIO()) as error:
                 self.assertEqual(cli.main(command), 1)
                 self.assertIn("Missing input file", error.getvalue())
+                self.assertIn("init-config --env aws-dev --config", error.getvalue())
             values = {"enable_github_actions_runtime_identity": True, "eks_node_desired_size": 4,
                       "github_actions_runtime_role_arn": f"arn:aws:iam::{account}:role/startup-devops-baseline-dev-github-runtime-read-role",
                       "eks_public_access_cidrs": ["192.0.2.4/32"]}

@@ -61,6 +61,11 @@ def parser():
     value.add_argument("--argocd-manifest")
     value.add_argument("--bootstrap-vars", type=Path, help="state-bootstrap: private foundation tfvars")
     modes = value.add_mutually_exclusive_group()
+    modes.add_argument("--use-existing", action="store_true", help="state-bootstrap: prepare a backend file for an external S3 bucket")
+    value.add_argument("--bucket", help="--use-existing: existing S3 bucket name")
+    value.add_argument("--state-key", help="--use-existing: exact S3 object key for the selected environment")
+    value.add_argument("--bucket-region", help="--use-existing: bucket region (defaults to inventory AWS region)")
+    value.add_argument("--kms-key-id", help="--use-existing: optional KMS key ARN for backend encryption")
     modes.add_argument("--retire", action="store_true", help="state-bootstrap: preview retirement from local foundation state")
     modes.add_argument("--init-config", action="store_true", help="state-bootstrap: create private bootstrap.tfvars if missing, then exit")
     modes.add_argument("--export-only", action="store_true", help="state-bootstrap: write the selected backend from the selected foundation state")
@@ -106,9 +111,12 @@ def configure(args, local_only=False):
         retry = cli_hint("state-bootstrap", "aws-dev", args.config)
         if args.bootstrap_vars:
             retry.extend(["--bootstrap-vars", str(args.bootstrap_vars.expanduser().resolve())])
-        for flag in ("init_config", "export_only", "retire", "dry_run", "verbose"):
+        for flag in ("init_config", "export_only", "retire", "use_existing", "dry_run", "verbose"):
             if getattr(args, flag):
                 retry.append("--" + flag.replace("_", "-"))
+        for key in ("bucket", "state_key", "bucket_region", "kms_key_id"):
+            if getattr(args, key) is not None:
+                retry.extend(["--" + key.replace("_", "-"), getattr(args, key)])
         raise OpsError(f"{reason} state-bootstrap requires an AWS environment. Example: {shlex.join(retry)}")
     require(args.command != "plan", "plan requires an AWS environment")
     for argument, section, key in (("cluster", "kind", "cluster"), ("node_image", "kind", "node_image"),
@@ -221,7 +229,7 @@ def main(argv=None, local_only=False):
         if args.aws_target and not args.dry_run and args.command != "show":
             preview = args.command in ("plan", "create", "up", "destroy") and args.confirm is None
             if args.command == "state-bootstrap":
-                preview = args.confirm is None and not (args.init_config or args.export_only)
+                preview = args.confirm is None and not (args.init_config or args.export_only or args.use_existing)
             outcome = "preview completed" if preview else "completed"
             if status:
                 outcome = "interrupted" if status == 130 else "failed"
@@ -276,8 +284,12 @@ def dispatch(args, local_only):
     requested_revision = args.revision
     args.aws_target = None
     try:
-        require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only or args.init_config or args.retire),
-                "--bootstrap-vars, --init-config, --retire and --export-only apply only to state-bootstrap")
+        external_inputs = (args.bucket, args.state_key, args.bucket_region, args.kms_key_id)
+        require(args.use_existing or all(value is None for value in external_inputs),
+                "--bucket, --state-key, --bucket-region and --kms-key-id require --use-existing")
+        require(not (args.use_existing and args.bootstrap_vars), "--use-existing does not use --bootstrap-vars")
+        require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only or args.init_config or args.retire or args.use_existing),
+                "--bootstrap-vars, --init-config, --retire, --use-existing and --export-only apply only to state-bootstrap")
         if args.command == "init-config":
             init_config(args, local_only)
             return 0
@@ -286,8 +298,8 @@ def dispatch(args, local_only):
             ops_log.event("target", f"inventory={args.config.expanduser().resolve()} region={env['aws']['region']} "
                           f"expected_account={env['aws']['expected_account_id']}")
         if args.command == "state-bootstrap":
-            require(args.confirm is None or not (args.init_config or args.export_only),
-                    "--confirm cannot be combined with --init-config or --export-only")
+            require(args.confirm is None or not (args.init_config or args.export_only or args.use_existing),
+                    "--confirm cannot be combined with --init-config, --use-existing or --export-only")
             from aws_state_bootstrap import bootstrap
             if args.dry_run:
                 bootstrap(args, env)
@@ -295,6 +307,8 @@ def dispatch(args, local_only):
             phase = "State bootstrap"
             if args.init_config:
                 phase = "Initialize bootstrap configuration"
+            elif args.use_existing:
+                phase = "Prepare external S3 backend file"
             elif args.retire:
                 phase = "Retire state foundation"
             elif args.export_only:

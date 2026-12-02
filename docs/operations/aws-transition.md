@@ -144,13 +144,13 @@ Changing inventory alone selects an address. Keep a private backup and verify th
 
 With the default inventory location, `config_file: aws-dev.tfbackend` resolves
 to `~/.config/startup-devops-baseline/aws-dev.tfbackend`. From the repository
-root, prepare a first private copy with the following commands. The copy skips
-an existing destination.
+root, initialize the environment inputs, select the S3 backend in your inventory,
+then prepare a private backend template. Existing files are preserved.
 
 ```bash
 python3 scripts/ops/cli.py init-config --env aws-dev
-cp -nT infra/terraform/aws/backend-config/dev.s3.tfbackend.example \
-  "$HOME/.config/startup-devops-baseline/aws-dev.tfbackend"
+# Select type: s3 and config_file in the inventory before the next command.
+python3 scripts/ops/cli.py state-bootstrap --env aws-dev --use-existing
 ```
 
 If you selected another inventory or configured another path, use the destination

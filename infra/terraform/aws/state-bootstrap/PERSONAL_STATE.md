@@ -3,7 +3,7 @@
 Environment state owns the workload. Foundation state owns the shared bucket,
 its controls, its IAM policies and optionally a KMS key. Use one state per
 root. Existing backend infrastructure supplied by another owner only needs an
-environment .tfbackend. Skip bootstrap in that case.
+environment .tfbackend. Use the CLI file generation mode below or supply your own file.
 
 ## Select the working state
 
@@ -12,6 +12,35 @@ follow the [foundation setup](README.md). To connect an environment to an
 existing bucket, select type s3 and config_file in its private inventory.
 Use the correct environment key. A new environment can use an unused key.
 For an existing deployment verify the resource list at its established key.
+
+### Connect to an externally managed bucket
+
+Set terraform.backend.type to s3 and config_file to the desired file in the
+selected inventory. Run this from the repository root, substituting the actual
+bucket name and exact state object key:
+
+```bash
+python3 scripts/ops/cli.py state-bootstrap --env aws-dev --use-existing \
+  --bucket YOUR_BUCKET --state-key YOUR_STATE_KEY
+```
+
+For SSE-KMS add `--kms-key-id YOUR_KEY_ARN`. The generator writes encrypt and
+use_lockfile as true, uses the inventory AWS region unless --bucket-region is
+supplied, and sets allowed_account_ids to the expected operator account.
+It writes a private native .tfbackend and performs no AWS or Terraform calls.
+An identical generated file can be reused. A differing file is preserved.
+For additional native S3 options, edit the file directly and use the ordinary
+environment commands. Confirm the exact key before opening an existing deployment.
+For existing local state, complete the migration below before provisioning.
+
+For a private copy of the editable dev/test example, run the same --use-existing
+command without connection arguments. Review its placeholders before use.
+Relative config_file paths resolve beside the inventory. Bootstrap state and
+bootstrap.tfvars are unnecessary for either external-bucket operation.
+For a bucket already owned by this project's foundation, use --export-only with
+its original foundation inputs to obtain the stage values from Terraform outputs.
+
+### Select the bootstrap backend
 
 For bootstrap, the CLI uses bootstrap.tfstate beside its private tfvars.
 After migration, placing bootstrap.s3.tfbackend in this same directory selects

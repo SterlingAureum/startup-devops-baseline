@@ -36,6 +36,47 @@ class StateBootstrapTests(unittest.TestCase):
             run.assert_not_called()
             output.assert_not_called()
 
+    def test_external_backend_is_private_offline_and_preserves_existing_files(self):
+        with tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as run, patch(
+            "subprocess.check_output"
+        ) as read:
+            base = Path(folder)
+            config = base / "inventory.yaml"
+            inventory = yaml.safe_load((ROOT / "config/environments.example.yaml").read_text())
+            env = inventory["environments"].pop("aws-test")
+            inventory["environments"]["sandbox"] = env
+            args = ["state-bootstrap", "--config", str(config), "--env", "sandbox", "--use-existing"]
+            config.write_text(yaml.safe_dump(inventory))
+            self.assertEqual(cli.main(args), 1)  # Local backend selected.
+            env["terraform"]["backend"] = {"type": "s3", "config_file": "team/external.tfbackend"}
+            config.write_text(yaml.safe_dump(inventory))
+            path = base / "team/external.tfbackend"
+            for extra in (["--bucket", "fixture"], ["--kms-key-id", "key"], ["--confirm", "fixture"]):
+                self.assertEqual(cli.main(args + extra), 1)
+            self.assertEqual(cli.main(args + ["--dry-run"]), 0)
+            self.assertFalse(path.parent.exists())
+            self.assertEqual(cli.main(args), 0)
+            self.assertEqual(path.read_bytes(), (ROOT / "infra/terraform/aws/backend-config/test.s3.tfbackend.example").read_bytes())
+            path.unlink()
+            options = ["--bucket", "fixture", "--state-key", "custom/test.tfstate"]
+            self.assertEqual(cli.main(args + options), 0)
+            initial = path.read_bytes()
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn(b"kms_key_id", initial)
+            self.assertIn(b'key = "custom/test.tfstate"', initial)
+            self.assertEqual(cli.main(args + options), 0)
+            kms = options + ["--kms-key-id", "fixture-arn", "--bucket-region", "us-east-2"]
+            self.assertEqual(cli.main(args + kms), 1)
+            self.assertEqual(path.read_bytes(), initial)
+            path.unlink()
+            self.assertEqual(cli.main(args + kms), 0)
+            self.assertIn('region = "us-east-2"', path.read_text())
+            self.assertIn('kms_key_id = "fixture-arn"', path.read_text())
+            self.assertEqual(cli.main(args), 0)
+            self.assertIn('kms_key_id = "fixture-arn"', path.read_text())
+            run.assert_not_called()
+            read.assert_not_called()
+
     def test_cli_exports_each_stage_from_one_foundation(self):
         with tempfile.TemporaryDirectory() as folder:
             base = Path(folder)

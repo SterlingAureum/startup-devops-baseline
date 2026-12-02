@@ -10,7 +10,7 @@ import tempfile
 import ops_log
 from aws_preflight import backend_type
 from aws_state import backend_path
-from configuration import cli_hint, ROOT, init_private_file, require
+from configuration import cli_hint, ROOT, init_private_bytes, init_private_file, require
 
 
 def backend_bytes(values):
@@ -27,18 +27,47 @@ def check_existing(path, content):
             "For an already applied foundation, rerun state-bootstrap with --export-only.")
 
 
-def publish(path, values):
+def publish(path, values, *, external=False):
     content = backend_bytes(values)
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent) as tmp:
-        tmp.write(content)
-        tmp.flush()
-        try:
-            os.link(tmp.name, path)
-            return "created"
-        except FileExistsError:
-            check_existing(path, content)
-            return "reused"
+    if init_private_bytes(path, content):
+        return "created"
+    if external:
+        require(path.read_bytes() == content, f"Backend file differs: {path}. Review it or select another config_file.")
+    else:
+        check_existing(path, content)
+    return "reused"
+
+
+def external_backend(args, env, target):
+    options = (args.bucket, args.state_key, args.bucket_region, args.kms_key_id)
+    template = all(value is None for value in options)
+    if not template:
+        require(args.bucket and args.state_key, "Supply both --bucket and --state-key, or omit both for a template.")
+        require(all(value.strip() and all(ord(c) >= 32 for c in value) for value in options if value is not None),
+                "Backend arguments must be nonempty and contain no control characters.")
+    if args.dry_run:
+        print(json.dumps({"environment": args.env, "command": "state-bootstrap", "use_existing": True,
+                          "executed": False, "template": template, "backend_config_file": str(target)}, indent=2))
+        return
+    if template:
+        source = ROOT / "infra/terraform/aws/backend-config" / f"{args.aws_target.stage}.s3.tfbackend.example"
+        created = init_private_file(target, source)
+        status = "Created template" if created else "Existing backend file"
+        print(f"{status}: {target}. Review bucket, key, region, allowed account and encryption before use.")
+        return
+    aws = env["aws"]
+    values = {
+        "bucket": args.bucket,
+        "key": args.state_key,
+        "region": args.bucket_region or aws["region"],
+        "encrypt": True,
+        "use_lockfile": True,
+        "allowed_account_ids": [aws["expected_account_id"]],
+    }
+    if args.kms_key_id:
+        values["kms_key_id"] = args.kms_key_id
+    status = publish(target, values, external=True)
+    ops_log.event("file", f"Backend {status} for {args.env}: {target}. AWS access has not been checked.")
 
 
 def bootstrap(args, env):
@@ -50,9 +79,6 @@ def bootstrap(args, env):
     root = ROOT / "infra/terraform/aws/state-bootstrap"
     require(variables.resolve() != state, "Select separate bootstrap variables and state files")
     remote = state.with_name("bootstrap.s3.tfbackend")
-    use_remote = os.path.lexists(remote)
-    require(not use_remote or remote.is_file(), f"Invalid foundation backend file: {remote}")
-    require(not (use_remote and args.retire), "Migrate bootstrap state to local before retirement.")
     backend = env["terraform"]["backend"]
     target = None
     if backend["type"] == "s3":
@@ -60,6 +86,16 @@ def bootstrap(args, env):
         require(target not in (variables.resolve(), state, remote.resolve()), "Select a separate environment backend file")
     else:
         require(args.init_config or args.retire, "Select type: s3 and config_file for the destination environment")
+    if args.use_existing:
+        config = args.config.expanduser().resolve()
+        inputs = env["terraform"].get("variables_file")
+        require(target != config and (not inputs or target != (config.parent / Path(inputs).expanduser()).resolve()),
+                "Select a backend config_file separate from the inventory and environment tfvars.")
+        external_backend(args, env, target)
+        return
+    use_remote = os.path.lexists(remote)
+    require(not use_remote or remote.is_file(), f"Invalid foundation backend file: {remote}")
+    require(not (use_remote and args.retire), "Migrate bootstrap state to local before retirement.")
     if args.dry_run:
         print(json.dumps({"environment": args.env, "command": "state-bootstrap", "executed": False,
                           "init_config": args.init_config, "bootstrap_vars": str(variables),

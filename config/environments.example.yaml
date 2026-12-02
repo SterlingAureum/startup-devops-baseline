@@ -53,8 +53,9 @@ environments:
         # Local needs no .tfbackend. To use S3, replace the two active lines above with:
         # type: s3
         # config_file: aws-dev.tfbackend
-        # Existing bucket: copy infra/terraform/aws/backend-config/dev.s3.tfbackend.example
-        # (repository-relative) to config_file (inventory-relative). Use kms_key_id for SSE-KMS.
+        # External bucket: prepare config_file without creating cloud resources:
+        #   python3 scripts/ops/cli.py state-bootstrap --env aws-dev --use-existing --bucket NAME --state-key KEY
+        # Add --kms-key-id ARN for SSE-KMS. Omit all connection arguments for an editable template.
         # New bucket: initialize a private copy of infra/terraform/aws/state-bootstrap/terraform.tfvars.example:
         #   python3 scripts/ops/cli.py state-bootstrap --env aws-dev --init-config
         # Edit the printed bootstrap.tfvars (bucket name, region, encryption), then run:
@@ -83,8 +84,9 @@ environments:
         # Local needs no .tfbackend. To use S3, replace the two active lines above with:
         # type: s3
         # config_file: aws-test.tfbackend
-        # Existing bucket: copy infra/terraform/aws/backend-config/test.s3.tfbackend.example
-        # (repository-relative) to config_file (inventory-relative). Use kms_key_id for SSE-KMS.
+        # External bucket: prepare config_file without creating cloud resources:
+        #   python3 scripts/ops/cli.py state-bootstrap --env aws-test --use-existing --bucket NAME --state-key KEY
+        # Add --kms-key-id ARN for SSE-KMS. Omit all connection arguments for an editable template.
         # New bucket: initialize a private copy of infra/terraform/aws/state-bootstrap/terraform.tfvars.example:
         #   python3 scripts/ops/cli.py state-bootstrap --env aws-test --init-config
         # Edit the printed bootstrap.tfvars (bucket name, region, encryption), then run:

@@ -240,7 +240,7 @@ def inspect_infrastructure(selected, env, config_path, personal):
     state_info = {"state_status": "not-checked"}
     if declared_backend == "s3":
         path = backend_path(settings, config_dir) if personal else root.parents[1] / "backend-config" / f"{short}.s3.tfbackend.example"
-        require(path.is_file(), f"Missing input file: {path}. Supply the existing S3 backend configuration or run state-bootstrap for a new bucket.")
+        require(path.is_file(), f"Missing input file: {path}. For an external bucket, supply a backend file or run state-bootstrap --use-existing with the selected environment. For a new bucket run state-bootstrap.")
         state_info["backend_config_file"] = str(path)
     else:
         path = backend_path(settings, config_dir)

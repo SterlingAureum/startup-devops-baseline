@@ -11,8 +11,9 @@ The foundation uses local state by default. Keep its private inputs and state to
 ### Lifecycle CLI
 
 For local environment state, use the inventory defaults. For an existing S3
-bucket, copy the environment example from `infra/terraform/aws/backend-config/`
-and configure its actual bucket, key, region and account. Run the ordinary
+external bucket, select its inventory config_file and use `state-bootstrap
+--env aws-dev --use-existing --bucket NAME --state-key KEY`. See the
+[personal state lifecycle](PERSONAL_STATE.md) for SSE-KMS and template options. Run the ordinary
 environment commands directly in either case.
 
 For a new shared bucket, initialize the private inputs from the repository root:

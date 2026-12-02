@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import shlex
 import subprocess
 import tempfile
@@ -48,17 +49,21 @@ def bootstrap(args, env):
     state = variables.resolve().with_name("bootstrap.tfstate")
     root = ROOT / "infra/terraform/aws/state-bootstrap"
     require(variables.resolve() != state, "Select separate bootstrap variables and state files")
+    remote = state.with_name("bootstrap.s3.tfbackend")
+    use_remote = os.path.lexists(remote)
+    require(not use_remote or remote.is_file(), f"Invalid foundation backend file: {remote}")
+    require(not (use_remote and args.retire), "Migrate bootstrap state to local before retirement.")
     backend = env["terraform"]["backend"]
     target = None
     if backend["type"] == "s3":
         target = backend_path(backend, args.config.expanduser().resolve().parent)
-        require(target not in (variables.resolve(), state), "Select a separate environment backend file")
+        require(target not in (variables.resolve(), state, remote.resolve()), "Select a separate environment backend file")
     else:
-        require(args.init_config, "Select type: s3 and config_file for the destination environment")
+        require(args.init_config or args.retire, "Select type: s3 and config_file for the destination environment")
     if args.dry_run:
         print(json.dumps({"environment": args.env, "command": "state-bootstrap", "executed": False,
                           "init_config": args.init_config, "bootstrap_vars": str(variables),
-                          "export_only": args.export_only, "foundation_state": str(state),
+                          "export_only": args.export_only, "retire": args.retire, "foundation_state": str(remote if use_remote else state),
                           "backend_config_file": str(target) if target else None}, indent=2))
         return
     if args.init_config:
@@ -69,18 +74,21 @@ def bootstrap(args, env):
         print("Review the bucket name, region and encryption before running state-bootstrap without --init-config.")
         return
     require(variables.is_file(), f"Missing bootstrap tfvars at {variables}. Run state-bootstrap with --init-config or supply --bootstrap-vars FILE.")
-    ops_log.event("file", f"Selected foundation state: {state}")
-    ops_log.event("file", f"Environment backend destination: {target}")
-    if args.export_only:
+    ops_log.event("file", f"Selected foundation backend: {remote if use_remote else state}")
+    if args.retire:
         require(state.is_file(), f"Foundation state missing at {state}")
-    if target.exists() and not args.export_only:
-        require(state.is_file(), f"Backend destination already exists: {target}. For a new foundation select an unused config_file.")
-        require(target.is_file(), f"Expected a backend file at {target}")
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=target.parent):
-        pass  # Verify that private export files can be created before Terraform runs.
+    else:
+        ops_log.event("file", f"Environment backend destination: {target}")
+        if args.export_only:
+            require(use_remote or state.is_file(), f"Foundation state missing at {state}")
+        if target.exists() and not args.export_only:
+            require(use_remote or state.is_file(), f"Backend destination already exists: {target}. For a new foundation select an unused config_file.")
+            require(target.is_file(), f"Expected a backend file at {target}")
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=target.parent):
+            pass  # Verify that private export files can be created before Terraform runs.
     require(backend_type(root) == "local",
-            "This command uses local foundation state. Reopen remote foundation state with its native backend.")
+            "Use a checkout with the default local declaration. The CLI selects S3 via bootstrap.s3.tfbackend.")
     settings = dict(os.environ, TF_WORKSPACE="default")
     if aws.get("profile"):
         settings["AWS_PROFILE"] = aws["profile"]
@@ -93,11 +101,33 @@ def bootstrap(args, env):
                 "Select credentials for the configured operator role")
     terraform = ["terraform", f"-chdir={root}"]
     with tempfile.TemporaryDirectory() as directory:
+        if use_remote or args.retire:
+            work = Path(directory) / "root"
+            work.mkdir()
+            for source in [*root.glob("*.tf"), *root.glob("*.tf.json"), root / ".terraform.lock.hcl"]:
+                if source.is_file():
+                    shutil.copyfile(source, work / source.name)
+            if use_remote:
+                shutil.copyfile(root / "s3_override.tf.example", work / "s3_override.tf")
+            else:
+                shutil.copyfile(root / "retire_override.tf.example", work / "retire_override.tf")
+            terraform = ["terraform", f"-chdir={work}"]
         settings["TF_DATA_DIR"] = directory
-        ops_log.invoke(subprocess.run, terraform + ["init", "-input=false", f"-backend-config=path={state}"], env=settings, check=True)
-        if state.is_file() and not args.export_only:
+        ops_log.invoke(subprocess.run, terraform + ["init", "-input=false", "-backend-config=" + (str(remote) if use_remote else f"path={state}")], env=settings, check=True)
+        if args.retire:
+            from aws_state_retire import retire
+            retire(args, terraform, settings, variables, account, aws["region"], directory)
+            return
+        if use_remote or (state.is_file() and not args.export_only):
             previous = json.loads(ops_log.invoke(subprocess.check_output, terraform + ["output", "-json"], env=settings, stderr=subprocess.PIPE))
             previous_account = previous.get("foundation_account_id", {}).get("value")
+            if use_remote:
+                require(previous_account == account and previous.get("state_bucket_name", {}).get("value"),
+                        "Expected migrated bootstrap state at the selected S3 backend. Verify account and key.")
+                if state.is_file():
+                    local = json.loads(state.read_text())
+                    require(not any(r.get("mode") == "managed" and r.get("instances") for r in local["resources"]),
+                            f"Both backends contain managed state. Verify the migration and archive {state}.")
             require(previous_account in (None, account), "Existing foundation belongs to another account")
         if not args.export_only:
             inputs = [f"-var-file={variables}", f"-var=expected_account_id={account}"]
@@ -107,6 +137,9 @@ def bootstrap(args, env):
             raw = ops_log.invoke(subprocess.check_output, terraform + ["show", "-json", plan], env=settings)
             planned = json.loads(raw)
             bucket = planned["variables"]["state_bucket_name"]["value"]
+            if use_remote:
+                require(previous["state_bucket_name"]["value"] == bucket,
+                        "Remote foundation bucket differs from bootstrap tfvars.")
             if target.exists():
                 changes = planned["output_changes"]["backend_configuration"]
                 stage = args.aws_target.stage

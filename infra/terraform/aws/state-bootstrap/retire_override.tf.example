@@ -1,0 +1,13 @@
+# Activated only in the isolated retirement working directory.
+resource "aws_s3_bucket" "state" {
+  force_destroy = false
+  lifecycle {
+    prevent_destroy = false
+  }
+}
+
+resource "aws_kms_key" "state" {
+  lifecycle {
+    prevent_destroy = false
+  }
+}

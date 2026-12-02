@@ -10,7 +10,7 @@ import tempfile
 import ops_log
 from aws_preflight import backend_type
 from aws_state import backend_path
-from configuration import cli_hint, ROOT, init_private_bytes, init_private_file, require
+from configuration import OpsError, cli_hint, ROOT, init_private_bytes, init_private_file, require
 
 
 def backend_bytes(values):
@@ -38,11 +38,28 @@ def publish(path, values, *, external=False):
     return "reused"
 
 
+def external_hint(args, environment, stage):
+    template = cli_hint("state-bootstrap", environment, args.config) + ["--use-existing"]
+    if args.dry_run:
+        template.append("--dry-run")
+    if args.verbose:
+        template.append("--verbose")
+    command = template + ["--bucket", args.bucket or "YOUR_BUCKET",
+                          "--state-key", args.state_key or f"environments/{stage}/terraform.tfstate"]
+    for flag, value in (("--bucket-region", args.bucket_region), ("--kms-key-id", args.kms_key_id)):
+        if value:
+            command.extend([flag, value])
+    return ("Example (edit the environment, bucket and key; use the original key for existing state):\n"
+            + shlex.join(command) + "\nEditable template:\n" + shlex.join(template))
+
+
 def external_backend(args, env, target):
     options = (args.bucket, args.state_key, args.bucket_region, args.kms_key_id)
     template = all(value is None for value in options)
     if not template:
-        require(args.bucket and args.state_key, "Supply both --bucket and --state-key, or omit both for a template.")
+        if not args.bucket or not args.state_key:
+            missing = " and ".join(flag for flag, value in (("--bucket", args.bucket), ("--state-key", args.state_key)) if not value)
+            raise OpsError(f"Missing {missing}.\n" + external_hint(args, args.env, args.aws_target.stage))
         require(all(value.strip() and all(ord(c) >= 32 for c in value) for value in options if value is not None),
                 "Backend arguments must be nonempty and contain no control characters.")
     if args.dry_run:
@@ -98,7 +115,7 @@ def bootstrap(args, env):
     require(not (use_remote and args.retire), "Migrate bootstrap state to local before retirement.")
     if args.dry_run:
         print(json.dumps({"environment": args.env, "command": "state-bootstrap", "executed": False,
-                          "init_config": args.init_config, "bootstrap_vars": str(variables),
+                          "init_config": args.init_config, "create_new": args.create_new, "bootstrap_vars": str(variables),
                           "export_only": args.export_only, "retire": args.retire, "foundation_state": str(remote if use_remote else state),
                           "backend_config_file": str(target) if target else None}, indent=2))
         return
@@ -109,6 +126,23 @@ def bootstrap(args, env):
             print(f"Backend destination already exists: {target}. For a new foundation select an unused config_file.")
         print("Review the bucket name, region and encryption before running state-bootstrap without --init-config.")
         return
+    if args.create_new:
+        values = {"state_bucket_name": args.bucket, "aws_region": aws["region"],
+                  "state_encryption": args.encryption or "sse-s3"}
+        if args.kms_key_id:
+            values["existing_kms_key_arn"] = args.kms_key_id
+        if args.project_name is not None:
+            values["project_name"] = args.project_name
+        if args.state_key is not None:
+            values["state_key_overrides"] = {args.aws_target.stage: args.state_key}
+        content = backend_bytes(values)
+        require(variables.exists() or not (state.exists() or use_remote or target.exists()),
+                f"Existing foundation state or backend file found. Review the original inputs before creating {variables}.")
+        if init_private_bytes(variables, content):
+            print(f"Saved foundation inputs: {variables}")
+        else:
+            require(variables.read_bytes() == content,
+                    f"Existing foundation inputs differ at {variables}. Review the file and use file mode, or archive the unused inputs before retrying.")
     require(variables.is_file(), f"Missing bootstrap tfvars at {variables}. Run state-bootstrap with --init-config or supply --bootstrap-vars FILE.")
     ops_log.event("file", f"Selected foundation backend: {remote if use_remote else state}")
     if args.retire:
@@ -188,6 +222,11 @@ def bootstrap(args, env):
                 check_existing(target, backend_bytes(dict(values, allowed_account_ids=[account])))
             if args.confirm is None:
                 command = cli_hint("state-bootstrap", args.env, args.config)
+                if args.create_new:
+                    command.extend(["--create-new", "--bucket", args.bucket])
+                    for key in ("encryption", "kms_key_id", "project_name", "state_key"):
+                        if getattr(args, key) is not None:
+                            command.extend(["--" + key.replace("_", "-"), getattr(args, key)])
                 if args.bootstrap_vars:
                     command.extend(["--bootstrap-vars", str(variables)])
                 command.extend(["--confirm", bucket])

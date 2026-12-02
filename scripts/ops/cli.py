@@ -61,11 +61,14 @@ def parser():
     value.add_argument("--argocd-manifest")
     value.add_argument("--bootstrap-vars", type=Path, help="state-bootstrap: private foundation tfvars")
     modes = value.add_mutually_exclusive_group()
+    modes.add_argument("--create-new", action="store_true", help="state-bootstrap: initialize foundation inputs from arguments and preview creation")
+    value.add_argument("--encryption", choices=["sse-s3", "managed-kms", "existing-kms"], help="--create-new: bucket encryption (default: sse-s3)")
+    value.add_argument("--project-name", help="--create-new: foundation IAM policy name prefix")
     modes.add_argument("--use-existing", action="store_true", help="state-bootstrap: prepare a backend file for an external S3 bucket")
-    value.add_argument("--bucket", help="--use-existing: existing S3 bucket name")
-    value.add_argument("--state-key", help="--use-existing: exact S3 object key for the selected environment")
+    value.add_argument("--bucket", help="state-bootstrap: S3 bucket name for --use-existing or --create-new")
+    value.add_argument("--state-key", help="state-bootstrap: exact S3 object key for the selected environment")
     value.add_argument("--bucket-region", help="--use-existing: bucket region (defaults to inventory AWS region)")
-    value.add_argument("--kms-key-id", help="--use-existing: optional KMS key ARN for backend encryption")
+    value.add_argument("--kms-key-id", help="state-bootstrap: ARN of an existing KMS key")
     modes.add_argument("--retire", action="store_true", help="state-bootstrap: preview retirement from local foundation state")
     modes.add_argument("--init-config", action="store_true", help="state-bootstrap: create private bootstrap.tfvars if missing, then exit")
     modes.add_argument("--export-only", action="store_true", help="state-bootstrap: write the selected backend from the selected foundation state")
@@ -108,13 +111,17 @@ def configure(args, local_only=False):
     if args.command == "state-bootstrap":
         reason = ("No --env supplied; defaulted to 'local'." if args.env_defaulted
                   else f"Selected environment {args.env!r} uses the kind driver.")
+        if args.use_existing:
+            from aws_state_bootstrap import external_hint
+            raise OpsError(f"{reason} state-bootstrap requires an AWS environment.\n"
+                           + external_hint(args, "aws-dev", "dev"))
         retry = cli_hint("state-bootstrap", "aws-dev", args.config)
         if args.bootstrap_vars:
             retry.extend(["--bootstrap-vars", str(args.bootstrap_vars.expanduser().resolve())])
-        for flag in ("init_config", "export_only", "retire", "use_existing", "dry_run", "verbose"):
+        for flag in ("init_config", "export_only", "retire", "create_new", "dry_run", "verbose"):
             if getattr(args, flag):
                 retry.append("--" + flag.replace("_", "-"))
-        for key in ("bucket", "state_key", "bucket_region", "kms_key_id"):
+        for key in ("bucket", "state_key", "bucket_region", "kms_key_id", "encryption", "project_name"):
             if getattr(args, key) is not None:
                 retry.extend(["--" + key.replace("_", "-"), getattr(args, key)])
         raise OpsError(f"{reason} state-bootstrap requires an AWS environment. Example: {shlex.join(retry)}")
@@ -284,12 +291,20 @@ def dispatch(args, local_only):
     requested_revision = args.revision
     args.aws_target = None
     try:
-        external_inputs = (args.bucket, args.state_key, args.bucket_region, args.kms_key_id)
-        require(args.use_existing or all(value is None for value in external_inputs),
-                "--bucket, --state-key, --bucket-region and --kms-key-id require --use-existing")
+        require(args.create_new or (args.encryption is None and args.project_name is None),
+                "--encryption and --project-name require --create-new")
+        require(not (args.create_new and args.bootstrap_vars), "Choose --create-new arguments or --bootstrap-vars FILE.")
+        require(args.use_existing or args.bucket_region is None, "--bucket-region requires --use-existing")
+        if args.create_new:
+            require(args.bucket, "--create-new requires --bucket YOUR_BUCKET")
+            require(bool(args.kms_key_id) == (args.encryption == "existing-kms"),
+                    "To reuse a key, supply --encryption existing-kms and --kms-key-id YOUR_KEY_ARN.")
+        external_inputs = (args.bucket, args.state_key, args.kms_key_id)
+        require(args.create_new or args.use_existing or all(value is None for value in external_inputs),
+                "Connection arguments require --create-new or --use-existing")
         require(not (args.use_existing and args.bootstrap_vars), "--use-existing does not use --bootstrap-vars")
-        require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only or args.init_config or args.retire or args.use_existing),
-                "--bootstrap-vars, --init-config, --retire, --use-existing and --export-only apply only to state-bootstrap")
+        require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only or args.init_config or args.retire or args.use_existing or args.create_new),
+                "--bootstrap-vars, --init-config, --retire, --create-new, --use-existing and --export-only apply only to state-bootstrap")
         if args.command == "init-config":
             init_config(args, local_only)
             return 0

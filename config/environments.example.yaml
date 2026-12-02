@@ -45,8 +45,7 @@ environments:
       profile: baseline-dev
     terraform:
       root: infra/terraform/aws/environments/dev
-      # Copy infra/terraform/aws/environments/dev/terraform.tfvars.example
-      # to ~/.config/startup-devops-baseline/aws-dev.tfvars with the default inventory.
+      # Prepare the private tfvars: python3 scripts/ops/cli.py init-config --env aws-dev
       variables_file: aws-dev.tfvars
       backend:
         type: local
@@ -76,8 +75,7 @@ environments:
       profile: baseline-test
     terraform:
       root: infra/terraform/aws/environments/test
-      # Copy infra/terraform/aws/environments/test/terraform.tfvars.example
-      # to ~/.config/startup-devops-baseline/aws-test.tfvars with the default inventory.
+      # Prepare the private tfvars: python3 scripts/ops/cli.py init-config --env aws-test
       variables_file: aws-test.tfvars
       backend:
         type: local

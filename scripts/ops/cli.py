@@ -15,13 +15,15 @@ import yaml
 
 import ops_log
 
-from configuration import cli_hint, OpsError, delivery_target, environment, init_inventory, personal_inventory, require, standard_aws_target, validate_environment
+from configuration import (EXAMPLE_CONFIG, ROOT, OpsError, cli_hint, delivery_target, environment, init_inventory,
+                           init_private_bytes, init_private_file, personal_inventory, require, standard_aws_target,
+                           validate_environment)
 from connections import aws_private_path, kubectl_hint, private_path
 import local
 
 STEPS = {
     "state-bootstrap": ["initialize the shared foundation and export its environment backend"],
-    "init-config": ["create personal inventory if absent"],
+    "init-config": ["prepare personal inventory and selected AWS environment inputs"],
     "show": ["read and validate selected environment configuration"],
     "plan": ["initialize the selected AWS backend and preview infrastructure changes"],
     "preflight": ["check selected AWS file inputs", "render GitOps overlay and inspect bootstrap/runtime RBAC declarations"],
@@ -227,6 +229,49 @@ def main(argv=None, local_only=False):
         return status
 
 
+def init_environment_tfvars(tf, inventory, dry_run):
+    from aws_preflight import local_file, read_inputs
+    from aws_state import backend_path
+
+    base = inventory.resolve().parent
+    variables = local_file(tf.get("variables_file"), base)
+    require(variables.resolve() not in (inventory.resolve(), backend_path(tf["backend"], base)),
+            "Select distinct inventory, variables and backend paths")
+    if dry_run:
+        return variables
+
+    if variables.exists():
+        require(variables.is_file() and not variables.is_symlink(), f"Expected regular file at {variables}")
+        created = False
+    else:
+        template = ROOT / tf["root"] / "terraform.tfvars.example"
+        require(template.is_file(), f"Missing tfvars template: {template}")
+        if variables.suffix == ".json":
+            content = (json.dumps(read_inputs(template), indent=2) + "\n").encode()
+            created = init_private_bytes(variables, content)
+        else:
+            created = init_private_file(variables, template)
+    print(("Created environment tfvars: " if created else "Existing environment tfvars: ") + str(variables))
+    print("Review the inventory and environment tfvars before deployment.")
+    return variables
+
+
+def init_config(args, local_only):
+    inventory = args.config.expanduser().absolute()
+    paths = {"inventory": str(inventory)}
+    if not args.dry_run:
+        created = init_inventory(inventory)
+        print(("Created inventory: " if created else "Existing inventory: ") + str(inventory))
+    if not args.env_defaulted:
+        source = EXAMPLE_CONFIG if args.dry_run and not inventory.exists() else inventory
+        env = environment(source, args.env)
+        if env["driver"] == "aws":
+            require(not local_only, "Use cli.py for AWS environments")
+            paths["variables_file"] = str(init_environment_tfvars(env["terraform"], inventory, args.dry_run))
+    if args.dry_run:
+        print(json.dumps({**paths, "executed": False}))
+
+
 def dispatch(args, local_only):
     requested_revision = args.revision
     args.aws_target = None
@@ -234,11 +279,7 @@ def dispatch(args, local_only):
         require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only or args.init_config or args.retire),
                 "--bootstrap-vars, --init-config, --retire and --export-only apply only to state-bootstrap")
         if args.command == "init-config":
-            if args.dry_run:
-                print(json.dumps({"inventory": str(args.config.expanduser().absolute()), "executed": False}))
-            else:
-                created = init_inventory(args.config)
-                print(("Created inventory: " if created else "Existing inventory: ") + str(args.config.expanduser().absolute()))
+            init_config(args, local_only)
             return 0
         env = configure(args, local_only)
         if env["driver"] == "aws" and not args.dry_run and args.command != "show":

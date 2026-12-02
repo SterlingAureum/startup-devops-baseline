@@ -19,6 +19,12 @@ and preserves an existing file. Everyday commands read this inventory by default
 Use `--config FILE` to select or initialize a different one. CI explicitly
 selects the checked-in example.
 
+For AWS, start with `python3 scripts/ops/cli.py init-config --env aws-dev`
+(or select your test entry). This prepares the inventory and copies the selected
+Terraform root example to its configured variables_file if missing. Review
+the printed private files. Local state needs no backend file. For S3, supply
+an existing backend file or use state-bootstrap for a new bucket.
+
 Use `show --env NAME` and inspect `paths` for the resolved inventory, dedicated
 kubeconfig and, for AWS, tfvars and backend input or state file. AWS connection
 and lifecycle paths use the account, region and cluster name. When the personal

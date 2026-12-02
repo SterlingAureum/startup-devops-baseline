@@ -205,11 +205,15 @@ def init_inventory(path):
 
 
 def init_private_file(path, template):
+    return init_private_bytes(path, template.read_bytes())
+
+
+def init_private_bytes(path, content):
     path = path.expanduser().absolute()
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     # Publish complete, private bytes without replacing another initializer's file.
     with tempfile.NamedTemporaryFile(dir=path.parent) as tmp:
-        tmp.write(template.read_bytes())
+        tmp.write(content)
         tmp.flush()
         try:
             os.link(tmp.name, path)

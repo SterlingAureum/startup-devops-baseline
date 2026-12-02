@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import sys
 import tempfile
 from urllib.parse import urlsplit
 
@@ -175,6 +177,27 @@ def standard_aws_target(name, env, catalog, manifest):
 
 def personal_inventory():
     return Path.home() / ".config/startup-devops-baseline/environments.yaml"
+
+
+def cli_hint(operation, environment_name, config):
+    script = Path("scripts/ops/cli.py")
+    if Path.cwd() != ROOT:
+        script = ROOT / script
+    current = Path(sys.executable).absolute()
+    candidate = shutil.which("python3")
+    # Venv executables in different directories can link to the same binary.
+    if (candidate and Path(candidate).parent.resolve() == current.parent.resolve()
+            and current.samefile(candidate)):
+        python = "python3"
+    elif Path.cwd() == ROOT and current.is_relative_to(ROOT):
+        python = os.path.join(".", str(current.relative_to(ROOT)))
+    else:
+        python = str(current)
+    command = [python, str(script), operation, "--env", environment_name]
+    inventory = config.expanduser().resolve()
+    if inventory != personal_inventory().expanduser().resolve():
+        command.extend(["--config", str(inventory)])
+    return command
 
 
 def init_inventory(path):

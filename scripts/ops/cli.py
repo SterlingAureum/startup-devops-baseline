@@ -15,7 +15,7 @@ import yaml
 
 import ops_log
 
-from configuration import OpsError, delivery_target, environment, init_inventory, personal_inventory, require, standard_aws_target, validate_environment
+from configuration import cli_hint, OpsError, delivery_target, environment, init_inventory, personal_inventory, require, standard_aws_target, validate_environment
 from connections import aws_private_path, kubectl_hint, private_path
 import local
 
@@ -100,11 +100,9 @@ def configure(args, local_only=False):
     if args.command == "state-bootstrap":
         reason = ("No --env supplied; defaulted to 'local'." if args.env_defaulted
                   else f"Selected environment {args.env!r} uses the kind driver.")
-        retry = [sys.executable, "scripts/ops/cli.py", "state-bootstrap", "--env", "aws-dev"]
-        if args.config != personal_inventory():
-            retry.extend(["--config", str(args.config)])
+        retry = cli_hint("state-bootstrap", "aws-dev", args.config)
         if args.bootstrap_vars:
-            retry.extend(["--bootstrap-vars", str(args.bootstrap_vars)])
+            retry.extend(["--bootstrap-vars", str(args.bootstrap_vars.expanduser().resolve())])
         for flag in ("init_config", "export_only", "dry_run", "verbose"):
             if getattr(args, flag):
                 retry.append("--" + flag.replace("_", "-"))
@@ -336,9 +334,8 @@ def dispatch(args, local_only):
             getattr(driver, args.command)()
         if args.command in ("up", "create", "install-argocd", "deploy", "status", "verify"):
             print(kubectl_hint(private_path(args.cluster), "kind-" + args.cluster))
-            print("To use ordinary kubectl, explicitly connect: " + shlex.join([
-                "python3", str(Path(__file__).with_name("cli.py")), "connect", "--config",
-                str(args.config.expanduser().absolute()), "--env", args.env, "--cluster", args.cluster]))
+            print("To use ordinary kubectl, explicitly connect: " + shlex.join(
+                cli_hint("connect", args.env, args.config) + ["--cluster", args.cluster]))
         return 0
     except KeyboardInterrupt:
         if args.aws_target and args.command in ("plan", "create", "up"):

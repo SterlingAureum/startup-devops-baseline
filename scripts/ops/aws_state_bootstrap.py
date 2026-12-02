@@ -3,14 +3,13 @@ import json
 import os
 from pathlib import Path
 import shlex
-import sys
 import subprocess
 import tempfile
 
 import ops_log
 from aws_preflight import backend_type
 from aws_state import backend_path
-from configuration import ROOT, init_private_file, require
+from configuration import cli_hint, ROOT, init_private_file, require
 
 
 def backend_bytes(values):
@@ -119,8 +118,7 @@ def bootstrap(args, env):
                         f"Backend output is not fully known before apply. Select an unused config_file instead of {target}.")
                 check_existing(target, backend_bytes(dict(values, allowed_account_ids=[account])))
             if args.confirm is None:
-                command = [sys.executable, str(Path(__file__).with_name("cli.py")), "state-bootstrap",
-                           "--config", str(args.config.expanduser().resolve()), "--env", args.env]
+                command = cli_hint("state-bootstrap", args.env, args.config)
                 if args.bootstrap_vars:
                     command.extend(["--bootstrap-vars", str(variables)])
                 command.extend(["--confirm", bucket])

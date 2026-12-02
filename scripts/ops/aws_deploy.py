@@ -23,7 +23,7 @@ from aws_preflight import execution_root, inspect, kustomize, local_file
 from aws_state import check_selected_state, initialize_backend, lifecycle_directory
 from aws_standard_demo import complete, seed_database, refresh_consumers, reconcile_dns
 from aws_provision import provision
-from configuration import ROOT, OpsError, load_yaml, require
+from configuration import cli_hint, ROOT, OpsError, load_yaml, require
 from connections import atomic_write, aws_private_path, kubectl_hint
 
 CONNECTION_PHASES = ["check selected Terraform outputs and live EKS identity", "refresh dedicated kubeconfig"]
@@ -288,8 +288,7 @@ def deploy(selected, env, config, adopt=None, *, operation="deploy", confirm=Non
     if operation in ("plan", "create", "up") and confirm is None:
         print(f"Preview complete for {g.context}. Terraform apply was not run.")
         if operation in ("create", "up"):
-            command = [sys.executable, str(Path(__file__).with_name("cli.py").resolve()), operation,
-                       "--config", str(config.expanduser().resolve()), "--env", selected.inventory_name]
+            command = cli_hint(operation, selected.inventory_name, config)
             if adopt:
                 command.extend(["--adopt-demo-secret-version", adopt])
             command.extend(["--confirm", g.context])

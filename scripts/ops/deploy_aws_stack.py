@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 import ops_log
 from aws_deploy import apply_outputs, lifecycle_lock, operator_cluster
 from aws_preflight import kustomize
-from configuration import (ROOT, OpsError, delivery_target, environment, load_yaml,
+from configuration import (ROOT, OpsError, delivery_target, endpoint_manifest, environment, load_yaml,
                            personal_inventory, require, standard_aws_target)
 
 
@@ -27,8 +27,12 @@ def deploy_outputs(config, name, stream, adopt=None):
             "Expected terraform output -json on stdin")
     out = {key: entry["value"] for key, entry in obj.items()}
     mode = env.get("database", {}).get("mode", "cnpg")
-    required = {"environment_name", "eks_cluster_name", "eks_cluster_endpoint", "vpc_id", "demo_api_hostname",
-                "route53_hosted_zone_id", "aws_load_balancer_controller_role_arn", "karpenter_controller_role_arn"}
+    endpoint_mode = out.get("demo_endpoint_mode", "https")
+    manifest = endpoint_manifest(target, mode, endpoint_mode)
+    required = {"environment_name", "eks_cluster_name", "eks_cluster_endpoint", "vpc_id",
+                "aws_load_balancer_controller_role_arn", "karpenter_controller_role_arn"}
+    if endpoint_mode == "https":
+        required.update(("demo_api_hostname", "route53_hosted_zone_id"))
     if mode == "cnpg":
         required.update(("external_secrets_role_arn", "external_secrets_secret_arn", "external_secrets_secret_name",
                          "cnpg_backup_role_arn", "cnpg_backup_bucket_name"))
@@ -46,10 +50,11 @@ def deploy_outputs(config, name, stream, adopt=None):
     alb = apps["aws-load-balancer-controller"]["spec"]["source"]["helm"]["valuesObject"]
     aws = env["aws"]
     require(out["eks_cluster_name"] == alb["clusterName"] and aws["region"] == alb["region"] and
-            out["demo_api_hostname"] == urlsplit(catalog["environments"][target.delivery_environment]["url"]).hostname,
+            (endpoint_mode == "alb-http" or out["demo_api_hostname"] ==
+             urlsplit(catalog["environments"][target.delivery_environment]["url"]).hostname),
             "Terraform outputs differ from the selected overlay cluster, region or hostname")
     g = operator_cluster(env, alb["clusterName"])
-    report = {"stage": target.stage, "gitops_root": manifest, "database_mode": mode}
+    report = {"stage": target.stage, "gitops_root": manifest, "database_mode": mode, "demo_endpoint_mode": endpoint_mode}
     with lifecycle_lock(aws["expected_account_id"], aws["region"], g.context) as folder:
         with tempfile.TemporaryDirectory(prefix="aws-stack-") as tmp:
             apply_outputs(g, report, env, out, folder, Path(tmp), adopt)

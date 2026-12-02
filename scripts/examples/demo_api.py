@@ -331,7 +331,8 @@ def parser():
     value = argparse.ArgumentParser(description=__doc__)
     value.add_argument("command", choices=COMMANDS)
     value.add_argument("--cluster", default="startup-devops-baseline")
-    value.add_argument("--repo-url", default="https://github.com/SterlingAureum/startup-devops-baseline.git")
+    source = yaml.safe_load((ROOT / "clusters/local/root-app.yaml").read_text())["spec"]["source"]
+    value.add_argument("--repo-url", default=source["repoURL"])
     value.add_argument("--revision", help="Pushed branch/tag/SHA; verify defaults to the deployed root's pinned commit")
     value.add_argument("--confirm")
     value.add_argument("--timeout", type=int, default=900)

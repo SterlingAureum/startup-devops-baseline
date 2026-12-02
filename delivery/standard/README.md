@@ -116,6 +116,8 @@ To inspect the resolved path offline, run
 
 ## Optional cloud jobs
 
+For a public personal fork, use the [variable import and first release instructions](../../docs/operations/personal-fork.md).
+
 | Variable | Meaning |
 | --- | --- |
 | `DELIVERY_PUBLISH_ENABLED=true` | Permit image publication after successful main checks and preparation of a dev release PR |

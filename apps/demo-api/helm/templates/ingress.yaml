@@ -14,7 +14,11 @@ metadata:
   name: {{ $fullName }}
   labels:
     {{- include "demo-api.labels" . | nindent 4 }}
-  {{- with .Values.ingress.annotations }}
+  {{- $annotations := dict }}
+  {{- range $key, $value := .Values.ingress.annotations }}
+    {{- if ne $value nil }}{{- $_ := set $annotations $key $value }}{{- end }}
+  {{- end }}
+  {{- with $annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}

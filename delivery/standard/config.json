@@ -83,10 +83,12 @@
         "clusters/aws/base/",
         "clusters/aws/overlays/dev/",
         "clusters/aws/profiles/dev-no-database/",
+        "clusters/aws/profiles/dev-alb-http/",
         "clusters/aws/profiles/dev-prepare-database/"
       ],
       "root_manifest": "clusters/aws/overlays/dev/root-app.yaml",
       "runtime_stage": "dev",
+      "personal_http_root": "clusters/aws/profiles/dev-alb-http/root-app.yaml",
       "database_profiles": {
         "none": "clusters/aws/profiles/dev-no-database/root-app.yaml"
       }

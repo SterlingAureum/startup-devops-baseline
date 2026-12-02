@@ -144,6 +144,17 @@ variable "eks_cluster_log_retention_days" {
   }
 }
 
+variable "demo_endpoint_mode" {
+  description = "Use the configured HTTPS domain or the public ALB hostname over HTTP for a personal dev demo."
+  type        = string
+  default     = "https"
+
+  validation {
+    condition     = contains(["https", "alb-http"], var.demo_endpoint_mode)
+    error_message = "Select https or alb-http."
+  }
+}
+
 variable "route53_hosted_zone_name" {
   description = "Existing public Route 53 hosted zone for the demo endpoint."
   type        = string

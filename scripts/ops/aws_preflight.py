@@ -13,7 +13,7 @@ import yaml
 
 import ops_log
 from aws_state import backend_path, local_snapshot
-from configuration import ROOT, OpsError, UniqueLoader, cli_hint, load_yaml, require
+from configuration import ROOT, OpsError, UniqueLoader, cli_hint, endpoint_manifest, load_yaml, require
 
 
 def read_inputs(path):
@@ -272,7 +272,8 @@ def inspect(selected, env, config_path, personal=False):
     cfg = selected.catalog
     target = cfg["environments"][name]
     mode = env.get("database", {}).get("mode", "cnpg")
-    manifest = selected.gitops_root
+    endpoint_mode = values.get("demo_endpoint_mode", "https")
+    manifest = endpoint_manifest(selected, mode, endpoint_mode)
     require(not {"retained_database_bucket", "retained_database_secret", "database_creation_marker"}.intersection(values),
             "Select database.mode in the inventory. The CLI derives database retention and ownership from state.")
     sizes = {k: values["eks_node_" + k + "_size"] for k in ("min", "desired", "max")}
@@ -305,7 +306,8 @@ def inspect(selected, env, config_path, personal=False):
     repo = url.path.strip("/").removesuffix(".git")
     require(url.scheme == "https" and url.netloc == "github.com" and re.fullmatch(r"[\w.-]+/[\w.-]+", repo),
             "Expected a GitHub repository URL in the AWS root")
-    require(urlsplit(target["url"]).hostname == values["demo_api_hostname"], "Terraform hostname differs from delivery URL")
+    if endpoint_mode == "https":
+        require(urlsplit(target["url"]).hostname == values["demo_api_hostname"], "Terraform hostname differs from delivery URL")
     children = {d["metadata"]["name"]: d for d in kustomize(src["path"]) if d and d["kind"] == "Application"}
     require(target["application"] in children, "Runtime target Application is absent from the overlay")
     if mode == "none":
@@ -335,10 +337,12 @@ def inspect(selected, env, config_path, personal=False):
     check_bindings(objects, cfg["runtime"]["prometheus_namespace"], group, [
         ("", "services", "get"), ("", "pods", "list"), ("", "pods/portforward", "create")])
     identities = root.parents[1] / "runtime-identities"
-    example_repo = read_inputs(identities / "terraform.tfvars.example")["github_repository"]
-    require(repo == example_repo, "Root GitHub repository differs from the runtime-identities declaration example")
+    if values.get("enable_github_actions_runtime_identity"):
+        example_repo = read_inputs(identities / "terraform.tfvars.example")["github_repository"]
+        require(repo == example_repo, "Root GitHub repository differs from the runtime-identities declaration example")
     gh_env, labels = runtime_target(name)
-    return {**report, "terraform_execution_root": str(root.relative_to(ROOT)), "database_mode": mode, "driver": "aws", "delivery_environment": name,
+    return {**report, "demo_endpoint_mode": endpoint_mode, "gitops_repository": src["repoURL"],
+            "terraform_execution_root": str(root.relative_to(ROOT)), "database_mode": mode, "driver": "aws", "delivery_environment": name,
             "scope": "personal-files" if personal else "repository-examples",
             "offline_result": "passed", "live_checks": "pending",
             "runtime_identities_backend": backend_type(identities), "live_blockers": blockers, "gitops_root": manifest,

@@ -59,7 +59,8 @@ python3 scripts/delivery/flow.py render --environment local
 ```
 
 For personal AWS dev and test, the lifecycle CLI supports `plan`, `create`, `up`, `deploy` and `destroy`.
-Prepare the private inventory and follow the [AWS lifecycle instructions](docs/operations/aws-transition.md).
+For a fresh public fork without a domain, follow the [personal fork rehearsal](docs/operations/personal-fork.md).
+For the standard profile, prepare the private inventory and follow the [AWS lifecycle instructions](docs/operations/aws-transition.md).
 
 With Terraform installed, `bash scripts/checks/terraform.sh` performs formatting
 and backend-disabled validation of the five roots. It does not plan, apply,

@@ -175,6 +175,15 @@ def standard_aws_target(name, env, catalog, manifest):
     return None
 
 
+def endpoint_manifest(target, database_mode, endpoint_mode):
+    if endpoint_mode == "https":
+        return target.gitops_root
+    require(endpoint_mode == "alb-http" and target.stage == "dev" and database_mode == "none",
+            "The personal alb-http profile requires aws-dev with database.mode=none")
+    return repository_path(target.catalog["environments"][target.delivery_environment].get("personal_http_root"),
+                           "personal HTTP root_manifest")
+
+
 def personal_inventory():
     return Path.home() / ".config/startup-devops-baseline/environments.yaml"
 

@@ -51,6 +51,7 @@ class GitOpsTests(unittest.TestCase):
         overlay = common.repo_path(env["root_manifest"]).parent
         docs = list(yaml.safe_load_all(subprocess.check_output(["kubectl", "kustomize", str(overlay)], text=True)))
         child = next(x for x in docs if x["metadata"]["name"] == env["application"])
+        checked_repo = common.load_yaml(common.repo_path(env["root_manifest"]))["spec"]["source"]["repoURL"]
         original = deepcopy(child["spec"])
         real_run = gitops.run
         def execute(cmd, **kwargs):
@@ -71,7 +72,7 @@ class GitOpsTests(unittest.TestCase):
             else:
                 child["spec"]["sources"] = [src]
             with self.subTest(change=change), patch.object(gitops, "run", side_effect=execute), \
-                    patch.dict(os.environ, {"GITHUB_REPOSITORY": "SterlingAureum/startup-devops-baseline"}), \
+                    patch.dict(os.environ, {"GITHUB_REPOSITORY": checked_repo.removeprefix("https://github.com/").removesuffix(".git")}), \
                     self.assertRaises(common.Rejected):
                 gitops.render_environment(cfg, "aws-test")
 

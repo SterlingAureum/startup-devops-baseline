@@ -37,7 +37,7 @@ def deployment_phases(mode):
     if mode == "cnpg":
         phases.extend(["configure CNPG backups and wait for PostgreSQL",
                        "reconcile the demo credential and wait for ready replicas"])
-    return phases + ["reconcile DNS and check GitOps applications"]
+    return phases + ["resolve the demo endpoint and check GitOps applications"]
 
 
 def run(argv, env, data=None, private=False):
@@ -352,6 +352,8 @@ def deploy_stack(g, report, env, config, folder, adopt=None, *, operation="deplo
 
 
 def apply_outputs(g, report, env, out, folder, tmp, adopt, *, operation="deploy"):
+    require(out.get("demo_endpoint_mode", "https") == report.get("demo_endpoint_mode", "https"),
+            "Endpoint mode differs from applied Terraform state. Check the selected inputs and plan.")
     require(out.get("database_mode", "cnpg") == report.get("database_mode", "cnpg"),
             "Selected database mode differs from applied Terraform state. Run plan then up before deploying a new capability.")
     require(out.get("eks_cluster_name"), "Infrastructure is absent from outputs; run plan then create for the selected inventory entry")

@@ -55,6 +55,8 @@ def render_environment(cfg, environment):
     primary = render_root(cfg, environment, env["root_manifest"])
     for mode, manifest in env.get("database_profiles", {}).items():
         render_root(cfg, environment, manifest, database_mode=mode)
+    if env.get("personal_http_root"):
+        render_root(cfg, environment, env["personal_http_root"], database_mode="none")
     return primary
 
 

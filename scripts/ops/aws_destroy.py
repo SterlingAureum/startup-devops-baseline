@@ -113,6 +113,8 @@ def storage(g):
 
 
 def dns_record(g, out):
+    if out.get("demo_endpoint_mode") == "alb-http":
+        return None
     zone = out["route53_hosted_zone_id"]
     host = out["demo_api_hostname"].rstrip(".")
     rr = json.loads(g.aws("route53", "list-resource-record-sets", "--hosted-zone-id", zone))
@@ -503,10 +505,21 @@ def session(g, env, config, confirm, folder, tmp, retain=False, *, database_mode
     database_storage = sorted({original(a) for a in targets | keep} & DURABLE)
     variables = database_variables(database_mode, {"database_storage": database_storage})
     def review(addresses):
+        # A dev state last written before optional TLS still has the singleton address.
+        # Terraform needs both sides of the move, and reports deletes at the new address.
+        selection = set(addresses)
+        expected = set(addresses)
+        if source.name == "dev":
+            for address in addresses:
+                if address.startswith("module.tls_dns."):
+                    current = address.replace("module.tls_dns.", "module.tls_dns[0].", 1)
+                    expected.remove(address)
+                    expected.add(current)
+                    selection.update(("module.tls_dns", "module.tls_dns[0]"))
         terraform("plan", "-destroy", "-input=false", "-lock-timeout=60s", "-out=" + plan,
                   "-var-file=" + str(local_file(tf["variables_file"], base)), *variables,
-                  *["-target=" + a for a in sorted(addresses)])
-        return check_plan(json.loads(terraform("show", "-json", plan)), addresses, owner)
+                  *["-target=" + a for a in sorted(selection)])
+        return check_plan(json.loads(terraform("show", "-json", plan)), expected, owner)
 
     def apply():
         ops_log.invoke(subprocess.run, tfcmd + ["apply", "-input=false", "-lock-timeout=60s", plan], env=tfenv, check=True)

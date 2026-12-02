@@ -333,6 +333,17 @@ def dispatch(args, local_only):
             return 0
         selection = {"environment": args.env, "driver": env["driver"],
                      "delivery_environment": env["delivery_environment"], "gitops_root": args.root_manifest}
+        if (args.aws_target and args.aws_target.stage == "dev" and env.get("database", {}).get("mode") == "none"
+                and (args.dry_run or args.command == "show")):
+            from aws_preflight import deployment_inputs as terraform_inputs, local_file
+            from configuration import endpoint_manifest
+            name = env["terraform"].get("variables_file")
+            variables = local_file(name, args.config.expanduser().resolve().parent) if name else None
+            if variables and variables.is_file():
+                values = terraform_inputs(args.aws_target.terraform_root, variables)
+                selection["gitops_root"] = endpoint_manifest(args.aws_target, "none", values.get("demo_endpoint_mode", "https"))
+            else:
+                selection["gitops_root_note"] = "Default profile shown. Personal tfvars select the applied endpoint."
         if env["driver"] == "aws" and args.command == "destroy":
             from aws_destroy import destroy, PHASES
             if args.dry_run:

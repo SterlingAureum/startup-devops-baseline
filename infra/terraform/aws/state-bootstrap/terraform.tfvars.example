@@ -19,8 +19,9 @@ state_encryption = "sse-s3"
 # Alternative 2: let this foundation create and manage the KMS key and alias.
 # Replace the active state_encryption line above with the next line.
 # state_encryption = "managed-kms"
-# Optional: choose an unused alias for a second foundation in the same account and region.
+# Defaults to alias/<state_bucket_name> (dots become underscores). Optional override:
 # state_kms_alias = "alias/team-a-terraform-state"
+# When upgrading an existing managed alias, set its current name explicitly.
 
 # Optional S3 object paths inside the bucket. By default the dev state is
 # s3://<bucket>/environments/dev/terraform.tfstate. To change just dev, use:

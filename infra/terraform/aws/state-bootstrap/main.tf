@@ -46,7 +46,7 @@ resource "aws_kms_key" "state" {
 resource "aws_kms_alias" "state" {
   count = local.create_kms ? 1 : 0
 
-  name          = var.state_kms_alias
+  name          = coalesce(var.state_kms_alias, "alias/${replace(var.state_bucket_name, ".", "_")}")
   target_key_id = aws_kms_key.state[0].key_id
 }
 

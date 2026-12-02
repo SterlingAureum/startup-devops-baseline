@@ -29,13 +29,16 @@ variable "state_bucket_name" {
 }
 
 variable "state_kms_alias" {
-  description = "KMS alias for Terraform state encryption."
+  description = "Optional managed key alias. Defaults to alias/<state bucket name>, with dots replaced by underscores."
   type        = string
-  default     = "alias/startup-devops-baseline-terraform-state"
+  default     = null
 
   validation {
-    condition     = startswith(var.state_kms_alias, "alias/") && length(var.state_kms_alias) > 6
-    error_message = "state_kms_alias must start with alias/ and include a non-empty alias name."
+    condition = var.state_kms_alias == null ? true : (
+      can(regex("^alias/[a-zA-Z0-9/_-]+$", var.state_kms_alias)) &&
+      !startswith(var.state_kms_alias, "alias/aws/") && length(var.state_kms_alias) <= 256
+    )
+    error_message = "Use a customer KMS alias starting with alias/, up to 256 characters, using letters, digits, /, _ and -."
   }
 }
 

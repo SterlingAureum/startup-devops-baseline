@@ -62,7 +62,8 @@ environments:
         #   python3 scripts/ops/cli.py state-bootstrap --env aws-dev
         # Review the preview, then repeat with --confirm <state-bucket-name>.
         # For a new foundation choose an unused config_file; the CLI creates it after apply.
-        # For an existing local foundation use --export-only and its original bootstrap vars path.
+        # Foundation state selection and migration: infra/terraform/aws/state-bootstrap/PERSONAL_STATE.md
+        # For an existing foundation use --export-only and its original bootstrap vars path.
         # Each root needs its own state key, even when the bucket is shared.
   aws-test:
     database:
@@ -92,5 +93,6 @@ environments:
         #   python3 scripts/ops/cli.py state-bootstrap --env aws-test
         # Review the preview, then repeat with --confirm <state-bucket-name>.
         # For a new foundation choose an unused config_file; the CLI creates it after apply.
-        # For an existing local foundation use --export-only and its original bootstrap vars path.
+        # Foundation state selection and migration: infra/terraform/aws/state-bootstrap/PERSONAL_STATE.md
+        # For an existing foundation use --export-only and its original bootstrap vars path.
         # Each root needs its own state key, even when the bucket is shared.

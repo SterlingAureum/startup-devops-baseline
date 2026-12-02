@@ -59,8 +59,9 @@ def parser():
     value.add_argument("--argocd-manifest")
     value.add_argument("--bootstrap-vars", type=Path, help="state-bootstrap: private foundation tfvars")
     modes = value.add_mutually_exclusive_group()
+    modes.add_argument("--retire", action="store_true", help="state-bootstrap: preview retirement from local foundation state")
     modes.add_argument("--init-config", action="store_true", help="state-bootstrap: create private bootstrap.tfvars if missing, then exit")
-    modes.add_argument("--export-only", action="store_true", help="state-bootstrap: write the selected backend from existing local foundation state")
+    modes.add_argument("--export-only", action="store_true", help="state-bootstrap: write the selected backend from the selected foundation state")
     value.add_argument("--confirm")
     value.add_argument("--adopt-demo-secret-version", metavar="AWSCURRENT_VERSION_ID",
                        help="AWS dev/test deploy/up: transfer this exact existing standard demo DB version to CLI management")
@@ -103,7 +104,7 @@ def configure(args, local_only=False):
         retry = cli_hint("state-bootstrap", "aws-dev", args.config)
         if args.bootstrap_vars:
             retry.extend(["--bootstrap-vars", str(args.bootstrap_vars.expanduser().resolve())])
-        for flag in ("init_config", "export_only", "dry_run", "verbose"):
+        for flag in ("init_config", "export_only", "retire", "dry_run", "verbose"):
             if getattr(args, flag):
                 retry.append("--" + flag.replace("_", "-"))
         raise OpsError(f"{reason} state-bootstrap requires an AWS environment. Example: {shlex.join(retry)}")
@@ -230,8 +231,8 @@ def dispatch(args, local_only):
     requested_revision = args.revision
     args.aws_target = None
     try:
-        require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only or args.init_config),
-                "--bootstrap-vars, --init-config and --export-only apply only to state-bootstrap")
+        require(args.command == "state-bootstrap" or not (args.bootstrap_vars or args.export_only or args.init_config or args.retire),
+                "--bootstrap-vars, --init-config, --retire and --export-only apply only to state-bootstrap")
         if args.command == "init-config":
             if args.dry_run:
                 print(json.dumps({"inventory": str(args.config.expanduser().absolute()), "executed": False}))
@@ -253,6 +254,8 @@ def dispatch(args, local_only):
             phase = "State bootstrap"
             if args.init_config:
                 phase = "Initialize bootstrap configuration"
+            elif args.retire:
+                phase = "Retire state foundation"
             elif args.export_only:
                 phase = "Export backend"
             with ops_log.phase(phase):

@@ -39,9 +39,8 @@ The CLI previews a temporary Terraform plan and prints the next command.
 Repeat with `--confirm <state-bucket-name>` to generate and apply a fresh plan. The command uses
 `bootstrap.tfstate` beside the tfvars and writes dev's backend from the actual
 Terraform outputs, including the KMS key when applicable. Back up this state.
-Use a separate directory per independent foundation. For a foundation already
-managed from another state location, use the native procedure below with its
-original backend. To export test from the same local foundation (or retry a
+Use a separate directory per independent foundation. After a verified migration, place bootstrap.s3.tfbackend beside bootstrap.tfvars
+to select remote foundation state for all CLI calls using this directory. To export test from the same foundation (or retry a
 file export after apply), select S3 and a distinct config_file for test and run:
 
 ```bash
@@ -81,14 +80,8 @@ Back up the bootstrap state privately and retain its tfvars. For each environmen
 copy its output values into its own private backend file and set
 `allowed_account_ids` to your account. Its first apply writes state directly to S3.
 
-To move the bootstrap state itself to S3 later, make a private backup, prepare a
-private bootstrap backend file from the **bootstrap** output, and enable the S3
-override in the same initialized checkout with
-`cp "$root/s3_override.tf.example" "$root/s3_override.tf"`. Retire any older
-local backend override in that checkout after checking its contents. Run
-`terraform -chdir="$root" init -migrate-state -backend-config=/absolute/path/bootstrap.tfbackend`.
-Confirm the destination is the intended unused bootstrap key before accepting
-the migration. Verify the resource list with `terraform -chdir="$root" state list`.
+For both migration directions and reconnecting the CLI, see
+[Personal state lifecycle](PERSONAL_STATE.md).
 
 ## Existing foundations and encryption
 
@@ -133,11 +126,11 @@ Keep any required state history and stop writers. If bootstrap uses this bucket
 for its own state, migrate it to a durable local backend in the initialized
 checkout and verify the resource list before removing anything.
 
-Review the bootstrap state inventory, including its unattached IAM policies.
-The bucket and managed KMS key have Terraform destroy protection. For an
-intentional Terraform retirement, review and remove those protections in the
-dedicated checkout, empty all object versions and delete markers from the
-confirmed bucket, then review the bootstrap destroy plan with the original
-tfvars before applying it. Preserve externally supplied keys. A managed KMS
-key enters its configured deletion window. If retiring manually in AWS,
-reconcile the bootstrap state and retire the configuration to avoid recreation.
+Preview the independent retirement operation from local foundation state:
+
+```bash
+python3 scripts/ops/cli.py state-bootstrap --env aws-dev --retire
+```
+
+Review the plan and repeat the printed command with the exact bucket name.
+See [Personal state lifecycle](PERSONAL_STATE.md) for retirement checks.

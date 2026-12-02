@@ -56,8 +56,14 @@ def external_backend(args, env, target):
         print(f"{status}: {target}. Review bucket, key, region, allowed account and encryption before use.")
         return
     aws = env["aws"]
-    values = dict(bucket=args.bucket, key=args.state_key, region=args.bucket_region or aws["region"],
-                  encrypt=True, use_lockfile=True, allowed_account_ids=[aws["expected_account_id"]])
+    values = {
+        "bucket": args.bucket,
+        "key": args.state_key,
+        "region": args.bucket_region or aws["region"],
+        "encrypt": True,
+        "use_lockfile": True,
+        "allowed_account_ids": [aws["expected_account_id"]],
+    }
     if args.kms_key_id:
         values["kms_key_id"] = args.kms_key_id
     status = publish(target, values, external=True)

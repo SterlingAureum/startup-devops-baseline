@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 from pathlib import Path
 import sys
@@ -76,6 +78,51 @@ class StateBootstrapTests(unittest.TestCase):
             self.assertIn('kms_key_id = "fixture-arn"', path.read_text())
             run.assert_not_called()
             read.assert_not_called()
+
+    def test_external_hint_and_new_foundation_arguments(self):
+        with tempfile.TemporaryDirectory() as folder, patch("pathlib.Path.home", return_value=Path(folder)):
+            base = Path(folder)
+            inventory = yaml.safe_load((ROOT / "config/environments.example.yaml").read_text())
+            inventory["environments"]["aws-test"]["terraform"]["backend"] = {"type": "s3", "config_file": "test.tfbackend"}
+            config = base / "inventory.yaml"
+            config.write_text(yaml.safe_dump(inventory))
+            args = ["state-bootstrap", "--config", str(config)]
+            for selection, stage in (([], "dev"), (["--env", "aws-test"], "test")):
+                with redirect_stderr(io.StringIO()) as errors:
+                    self.assertEqual(cli.main(args + selection + ["--use-existing", "--bucket", "fixture"]), 1)
+                self.assertIn("--bucket fixture --state-key environments/" + stage + "/terraform.tfstate", errors.getvalue())
+                self.assertIn("Editable template:", errors.getvalue())
+            command = args + ["--env", "aws-test", "--create-new", "--bucket", "fixture",
+                              "--encryption", "managed-kms", "--state-key", "team/test.tfstate"]
+            plan = {"variables": {"state_bucket_name": {"value": "fixture"}}}
+            with patch("subprocess.run") as run, patch("subprocess.check_output", return_value=json.dumps(plan)):
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(cli.main(command), 0)
+                self.assertIn("--create-new --bucket fixture", output.getvalue())
+                self.assertIn("--confirm fixture", output.getvalue())
+                self.assertFalse(any("apply" in c.args[0] for c in run.call_args_list))
+                variables = next(base.rglob("bootstrap.tfvars"))
+                from aws_preflight import read_inputs
+                values = read_inputs(variables)
+                self.assertEqual(values["state_encryption"], "managed-kms")
+                self.assertEqual(values["state_key_overrides"], {"test": "team/test.tfstate"})
+                original = variables.read_bytes()
+                self.assertEqual(cli.main(command + ["--project-name", "other"]), 1)
+                self.assertEqual(variables.read_bytes(), original)
+
+            for extra, mode in (([], "sse-s3"), (["--encryption", "existing-kms", "--kms-key-id",
+                                                   "fixture-key-arn"], "existing-kms")):
+                variables.unlink()
+                args_create = args + ["--env", "aws-test", "--create-new", "--bucket", "fixture"] + extra
+                outputs = {"foundation_account_id": {"value": "123456789012"},
+                           "backend_configuration": {"value": {"test": {"bucket": "fixture", "key": "test/state"}}}}
+                with patch("subprocess.run") as run, patch("subprocess.check_output", side_effect=[
+                    json.dumps(plan), json.dumps(outputs)
+                ]):
+                    self.assertEqual(cli.main(args_create + ["--confirm", "fixture"]), 0)
+                    self.assertEqual([c.args[0][2] for c in run.call_args_list], ["init", "plan", "apply"])
+                self.assertEqual(read_inputs(variables)["state_encryption"], mode)
+                (base / "test.tfbackend").unlink()
 
     def test_cli_exports_each_stage_from_one_foundation(self):
         with tempfile.TemporaryDirectory() as folder:

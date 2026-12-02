@@ -13,6 +13,28 @@ existing bucket, select type s3 and config_file in its private inventory.
 Use the correct environment key. A new environment can use an unused key.
 For an existing deployment verify the resource list at its established key.
 
+### Create a new bucket from arguments
+
+Select the S3 backend and an unused config_file in your environment inventory.
+For the first setup choose either the bootstrap.tfvars template workflow or the
+argument workflow. The latter needs no manual tfvars editing:
+
+```bash
+python3 scripts/ops/cli.py state-bootstrap --env aws-dev --create-new --bucket YOUR_BUCKET
+```
+
+The default is SSE-S3. Add `--encryption managed-kms` to create a key and
+alias, or `--encryption existing-kms --kms-key-id YOUR_KEY_ARN` to reuse a key.
+The foundation uses the inventory region. Optional --project-name changes the
+policy prefix; --state-key sets the selected stage's object key. Other roots
+keep their Terraform defaults. For advanced settings, use the tfvars workflow.
+
+The first argument-based run saves private inputs at the printed bootstrap.tfvars
+path for retries, exports and retirement. It previews a plan. Review and run
+the printed confirmation command to apply. If different inputs already exist,
+use the existing file workflow; the CLI preserves those inputs. Each independent
+foundation needs its own state and inputs directory.
+
 ### Connect to an externally managed bucket
 
 Set terraform.backend.type to s3 and config_file to the desired file in the

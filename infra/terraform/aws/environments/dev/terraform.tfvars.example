@@ -52,6 +52,9 @@ eks_endpoint_private_access = true
 eks_enabled_cluster_log_types  = []
 eks_cluster_log_retention_days = 14
 
+# For a fresh, database-free personal fork with no domain, uncomment:
+# demo_endpoint_mode = "alb-http"
+# The following two values apply to HTTPS only.
 route53_hosted_zone_name = "aureumstack.com"
 demo_api_hostname        = "demo.dev.aureumstack.com"
 

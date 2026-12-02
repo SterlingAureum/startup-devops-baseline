@@ -43,7 +43,13 @@ module "eks" {
   cluster_admin_principal_arn = var.eks_cluster_admin_principal_arn
 }
 
+moved {
+  from = module.tls_dns
+  to   = module.tls_dns[0]
+}
+
 module "tls_dns" {
+  count  = var.demo_endpoint_mode == "https" ? 1 : 0
   source = "../../modules/tls-dns"
 
   hosted_zone_name = var.route53_hosted_zone_name

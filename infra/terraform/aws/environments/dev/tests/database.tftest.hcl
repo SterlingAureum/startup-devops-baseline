@@ -35,6 +35,20 @@ override_module {
   target = module.tls_dns
 }
 
+run "personal_http" {
+  command = plan
+
+  variables {
+    database_mode      = "none"
+    demo_endpoint_mode = "alb-http"
+  }
+
+  assert {
+    condition     = length(module.tls_dns) == 0 && output.demo_api_hostname == null && output.route53_hosted_zone_id == null
+    error_message = "The personal HTTP endpoint must not provision TLS or query a hosted zone."
+  }
+}
+
 run "fresh_base" {
   command = plan
 

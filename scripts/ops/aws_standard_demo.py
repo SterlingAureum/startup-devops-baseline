@@ -197,7 +197,8 @@ def seed_database(g, out, adopt=None, *, refresh=True):
 
 
 def reconcile_dns(g, out):
-    hostname = out["demo_api_hostname"].rstrip(".")
+    personal_http = out.get("demo_endpoint_mode") == "alb-http"
+    hostname = None if personal_http else out["demo_api_hostname"].rstrip(".")
     ns = "startup-apps"
     ingress = "ingress/demo-api"
 
@@ -205,7 +206,8 @@ def reconcile_dns(g, out):
         obj = g.obj(ns, ingress)
         if not obj:
             return None
-        require(hostname in {rule.get("host") for rule in obj["spec"]["rules"]},
+        hosts = {rule.get("host") for rule in obj["spec"]["rules"]}
+        require(hosts == {None} if personal_http else hostname in hosts,
                 "Terraform hostname differs from demo Ingress")
         endpoints = obj.get("status", {}).get("loadBalancer", {}).get("ingress", [])
         return next((entry["hostname"] for entry in endpoints if entry.get("hostname")), None)
@@ -215,6 +217,10 @@ def reconcile_dns(g, out):
     matches = [lb for lb in lbs if lb["DNSName"] == dns and lb["VpcId"] == out["vpc_id"]
                and lb["Type"] == "application"]
     require(len(matches) == 1, "Ingress ALB does not match the selected VPC")
+    if personal_http:
+        require(matches[0].get("Scheme") == "internet-facing", "Expected an internet-facing personal demo ALB")
+        print(f"Demo endpoint (public HTTP): http://{dns}/version", flush=True)
+        return
     zone = out["route53_hosted_zone_id"]
     target = {"HostedZoneId": matches[0]["CanonicalHostedZoneId"], "DNSName": "dualstack." + dns,
               "EvaluateTargetHealth": True}

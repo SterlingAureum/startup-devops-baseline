@@ -11,6 +11,10 @@ mock_provider "aws" {
 
 mock_provider "tls" {}
 
+variables {
+  enable_github_actions_runtime_identity = false
+}
+
 override_module {
   target = module.vpc
 }
@@ -18,6 +22,7 @@ override_module {
 override_module {
   target = module.eks
   outputs = {
+    cluster_name      = "fixture-eks"
     oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/example.invalid"
     oidc_provider_url = "https://example.invalid"
   }

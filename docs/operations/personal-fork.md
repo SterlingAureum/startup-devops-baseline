@@ -14,8 +14,16 @@ prompted. From the project root, with the project Python dependencies installed:
 ```bash
 python3 scripts/delivery/prepare_personal_fork.py --dry-run
 python3 scripts/delivery/prepare_personal_fork.py
-git diff -- clusters config/environments.example.yaml infra/terraform/aws/runtime-identities/terraform.tfvars.example
+git diff -- .github/CODEOWNERS clusters config/environments.example.yaml infra/terraform/aws/runtime-identities/terraform.tfvars.example
 ```
+
+For an organization fork, pass --codeowner @org/team or @user with write access
+to the preparation command. Personal forks default to their owner's handle.
+Set both PR selectors to the fork: base is the fork main branch and head is
+your branch in the fork. With gh, specify --repo OWNER/FORK --base main.
+GitHub reads CODEOWNERS from the base branch, so the first setup PR can still
+show the inherited reviewer. A workflow approval for a cross-fork PR is a
+separate decision made by a maintainer of the base repository.
 
 Commit those changes to the fork and merge them into its main branch before
 deploying. CI renders local, dev, test and prod declarations when checking

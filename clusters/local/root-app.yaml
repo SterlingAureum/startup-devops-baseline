@@ -8,13 +8,13 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/SterlingAureum/startup-devops-baseline.git
+    repoURL: https://github.com/SterlingAureumT1/baseline-personal-demo.git
     targetRevision: HEAD
     path: clusters/local/platform
     helm:
       parameters:
         - name: git.repoURL
-          value: https://github.com/SterlingAureum/startup-devops-baseline.git
+          value: https://github.com/SterlingAureumT1/baseline-personal-demo.git
         - name: git.targetRevision
           value: HEAD
         - name: demoApi.localImage.enabled

@@ -11,7 +11,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/SterlingAureum/startup-devops-baseline.git
+    repoURL: https://github.com/SterlingAureumT1/baseline-personal-demo.git
     targetRevision: main
     path: clusters/aws/overlays/dev/data-platform/postgresql
   destination:

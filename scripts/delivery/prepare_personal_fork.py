@@ -22,7 +22,7 @@ def origin_url(remote):
     return url
 
 
-def prepare(root, url, preview):
+def prepare(root, url, preview, codeowner=None):
     paths = subprocess.check_output(
         ["git", "ls-files", "-z", "--", "clusters", "config/environments.example.yaml"], cwd=root)
     changed = []
@@ -36,6 +36,17 @@ def prepare(root, url, preview):
         after = before.replace(UPSTREAM.encode(), url.encode())
         if before != after:
             changed.append((path, after))
+    owners = root / ".github/CODEOWNERS"
+    if owners.is_file() and not owners.is_symlink():
+        handle = codeowner or "@" + url.split("/")[3]
+        if not re.fullmatch(r"@[A-Za-z0-9-]+(?:/[A-Za-z0-9_-]+)?", handle):
+            raise ValueError("Expected --codeowner @user or @org/team")
+        before = owners.read_bytes()
+        after = b"".join(re.sub(rb"(?<=\s)@SterlingAureum(?=\s|$)", handle.encode(), line)
+                         if not line.lstrip().startswith(b"#") else line
+                         for line in before.splitlines(keepends=True))
+        if before != after:
+            changed.append((owners, after))
     identity_example = root / "infra/terraform/aws/runtime-identities/terraform.tfvars.example"
     if identity_example.is_file():
         before = identity_example.read_bytes()
@@ -55,12 +66,13 @@ def prepare(root, url, preview):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="Show the files that would change")
+    parser.add_argument("--codeowner", help="Reviewer with write access (default: personal fork owner)")
     args = parser.parse_args()
     try:
         remote = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=ROOT, text=True)
         url = origin_url(remote.strip())
         print(f"GitOps repository: {url}")
-        count = prepare(ROOT, url, args.dry_run)
+        count = prepare(ROOT, url, args.dry_run, args.codeowner)
         print(f"{count} file(s) {'would change' if args.dry_run else 'changed'}.")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Failed to prepare fork: {error}\n")

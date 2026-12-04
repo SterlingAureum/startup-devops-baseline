@@ -7,7 +7,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/SterlingAureum/startup-devops-baseline.git
+    repoURL: https://github.com/SterlingAureumT1/baseline-personal-demo.git
     targetRevision: feature/v0.11-observability-sre-baseline
     path: clusters/aws/overlays/test-feature-qualification
   destination:

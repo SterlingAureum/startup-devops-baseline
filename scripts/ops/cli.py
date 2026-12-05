@@ -30,7 +30,7 @@ STEPS = {
     "doctor": ["check installed tools"],
     "create": ["create named kind cluster if absent", "save dedicated kubeconfig", "wait for nodes"],
     "install-argocd": ["save dedicated kubeconfig", "install pinned Argo CD", "wait for controllers"],
-    "deploy": ["fetch and pin GitOps source", "render root preflight", "apply root Application"],
+    "deploy": ["fetch and pin GitOps source", "render root preflight", "prepare Grafana Secret if requested", "apply root Application"],
     "status": ["save dedicated kubeconfig", "read nodes and Argo Applications"],
     "verify": ["read deployed root", "fetch target source", "render declared child Applications", "check nodes, Argo and Application convergence"],
     "connect": ["save dedicated kubeconfig", "merge owned kind entries into selected user config", "switch its current-context"],
@@ -79,7 +79,7 @@ def parser():
                        help="AWS dev/test destroy: snapshot standard PVCs and keep the CNPG bucket and demo DB secret")
     value.add_argument("--kubeconfig-file", help="Explicit shared config target for connect only")
     value.add_argument("--check-inputs", action="store_true", help="Preflight: check kind deployment tools and render the selected Git revision, or inspect AWS tfvars and backend inputs")
-    value.add_argument("--verbose", action="store_true", help="AWS: include read-only subprocess calls and timings on stderr")
+    value.add_argument("--verbose", action="store_true", help="Show AWS read-only calls and timings, or kind verification poll commands")
     value.add_argument("--dry-run", action="store_true", help="Read config and print phases; invoke no tools and write no files")
     return value
 
@@ -398,7 +398,7 @@ def dispatch(args, local_only):
             if args.command == "up":
                 driver.create()
                 driver.install()
-            driver.deploy(root)
+            driver.deploy(root, children)
             if args.command == "up":
                 driver.verify(root, children)
         elif args.command == "verify":

@@ -306,15 +306,42 @@ class GitOpsTests(unittest.TestCase):
         driver = local.Driver(args())
         root = application("startup-devops-root")
         child = application()
-        def kube(*command):
-            if "application" in command:
-                return subprocess.CompletedProcess([], 0, json.dumps(root if "startup-devops-root" in command else child), "")
+        def kube(*command, **kwargs):
+            if "applications.argoproj.io" in command:
+                self.assertFalse(kwargs["trace"])
+                return subprocess.CompletedProcess([], 0, json.dumps({"items": [root, child]}), "")
             return subprocess.CompletedProcess([], 0, "", "")
         with patch.object(driver, "kubernetes", return_value=nullcontext()), patch.object(driver, "kube", side_effect=kube) as read, redirect_stdout(io.StringIO()):
             driver.verify(root, [child])
         commands = [call.args for call in read.call_args_list]
         self.assertFalse(any("--raw" in command or "pods" in command or "demo-api" in command for command in commands))
         self.assertTrue(any("node" in command for command in commands))
+
+    def test_verify_reports_changes_heartbeat_and_timeout_with_drift(self):
+        driver = local.Driver(args("verify", "--timeout", "70", "--verbose"))
+        root = application("startup-devops-root")
+        child = application("monitoring")
+        live = deepcopy(child)
+        live["status"].update({
+            "sync": {"status": "OutOfSync"}, "health": {"status": "Degraded"},
+            "resources": [{"kind": "Deployment", "name": "grafana", "status": "OutOfSync"}],
+            "operationState": {"phase": "Failed", "syncResult": {"resources": [
+                {"message": "0/1 nodes are available: 1 Insufficient cpu."}]}}})
+        def kube(*command, **kwargs):
+            if "applications.argoproj.io" in command:
+                self.assertTrue(kwargs["trace"])
+                if clock[0] >= 5:
+                    live["status"]["health"]["status"] = "Healthy"
+                return subprocess.CompletedProcess([], 0, json.dumps({"items": [root, live]}), "")
+        clock = [0]
+        def sleep(seconds):
+            clock[0] += seconds
+        with patch.object(driver, "kubernetes", return_value=nullcontext()), patch.object(driver, "kube", side_effect=kube), patch.object(local.time, "monotonic", side_effect=lambda: clock[0]), patch.object(local.time, "sleep", side_effect=sleep), redirect_stdout(io.StringIO()) as log:
+            with self.assertRaisesRegex(configuration.OpsError, "timed out.*monitoring.*drift=Deployment/grafana"):
+                driver.verify(root, [child])
+        self.assertEqual(log.getvalue().count("[wait]"), 3)
+        self.assertIn("health=Healthy", log.getvalue())
+        self.assertIn("lastSyncReason=InsufficientCPU", log.getvalue())
 
     def test_verify_existing_deployment_ignores_configured_floating_revision_and_preserves_helm_inputs(self):
         root = application("startup-devops-root")
@@ -349,6 +376,22 @@ class GitOpsTests(unittest.TestCase):
         for child in children:
             if child["spec"]["source"]["repoURL"] == value.repo_url:
                 self.assertEqual(child["spec"]["source"]["targetRevision"], COMMIT)
+
+    @unittest.skipUnless(shutil.which("helm"), "Helm required for real render")
+    def test_monitoring_requests_bootstrap_credentials(self):
+        value = args("deploy", "--revision", "main")
+        root = local.root_application(value, COMMIT, ROOT)
+        children = cli.children_for(root, ROOT, value, COMMIT)
+        child = next(child for child in children if child["metadata"]["name"] == "monitoring")
+        grafana = child["spec"]["source"]["helm"]["valuesObject"]["grafana"]
+        self.assertEqual(grafana["admin"], {"existingSecret": "observability-grafana-admin",
+                                           "userKey": "admin-user", "passwordKey": "admin-password"})
+        with patch.object(local.local_grafana, "ensure_secret") as ensure:
+            local.local_grafana.prepare(None, children)
+            ensure.assert_called_once_with(None, "observability")
+            del grafana["admin"]
+            local.local_grafana.prepare(None, children)
+            self.assertEqual(ensure.call_count, 1)
 
     @unittest.skipUnless(shutil.which("helm"), "Helm required for real render")
     def test_previous_demo_root_inputs_remain_renderable_for_readonly_verification(self):

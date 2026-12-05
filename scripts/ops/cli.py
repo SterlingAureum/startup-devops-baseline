@@ -289,6 +289,8 @@ def init_config(args, local_only):
 
 def dispatch(args, local_only):
     requested_revision = args.revision
+    # configure() fills these from inventory. Repeat only explicit overrides in the handoff.
+    verify_overrides = (("--cluster", args.cluster), ("--repo-url", args.repo_url), ("--timeout", args.timeout))
     args.aws_target = None
     try:
         require(args.create_new or (args.encryption is None and args.project_name is None),
@@ -394,13 +396,22 @@ def dispatch(args, local_only):
         if args.command == "doctor":
             print("Required tools are installed; runtime/network readiness is checked during commands")
         elif args.command in ("up", "deploy"):
-            _, root, children = deployment_inputs(args)
+            commit, root, children = deployment_inputs(args)
             if args.command == "up":
                 driver.create()
                 driver.install()
             driver.deploy(root, children)
-            if args.command == "up":
-                driver.verify(root, children)
+            if args.command == "deploy":
+                meta = root["metadata"]
+                print(f"[ok] {args.env}/deploy Applied Application {meta['namespace']}/{meta['name']} at {commit[:8]}.")
+                print(f"[info] {args.env}/deploy Argo CD reconciles in the background. Run verify to wait for readiness.")
+                hint = cli_hint("verify", args.env, args.config)
+                for option, value in verify_overrides:
+                    if value is not None:
+                        hint.extend([option, str(value)])
+                print("[next] " + shlex.join(hint))
+                return 0
+            driver.verify(root, children)
         elif args.command == "verify":
             deployed = driver.deployed_root()
             args.revision = requested_revision or deployed["spec"]["source"]["targetRevision"]
@@ -416,7 +427,7 @@ def dispatch(args, local_only):
             driver.install()
         else:
             getattr(driver, args.command)()
-        if args.command in ("up", "create", "install-argocd", "deploy", "status", "verify"):
+        if args.command in ("up", "create", "install-argocd", "status", "verify"):
             print(kubectl_hint(private_path(args.cluster), "kind-" + args.cluster))
             print("To use ordinary kubectl, explicitly connect: " + shlex.join(
                 cli_hint("connect", args.env, args.config) + ["--cluster", args.cluster]))

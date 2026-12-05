@@ -84,6 +84,36 @@ not automatically replace it with a local build. Applying a new root to an old
 local-image rehearsal can therefore change the selected demo image; start with
 verify/connect when you only want to inspect that rehearsal.
 
+## Local monitoring credentials and recovery
+
+Local `deploy` and `up` prepare `observability/observability-grafana-admin`
+before applying the pinned root when the rendered monitoring chart requests
+that Secret. On a fresh cluster the CLI generates a random Grafana password.
+On upgrade it copies the two admin keys from `observability-metrics-grafana`
+if present. Future deployments reuse the independent Secret. Argo may prune
+the old chart-owned Secret after switching the Grafana Deployment. Deleting
+the kind cluster also deletes its credentials.
+
+For an existing cluster, push the change to the repository configured for
+local GitOps, then deploy that revision and verify it in place:
+
+```bash
+python3 scripts/ops/cli.py deploy --env local --revision main
+python3 scripts/ops/cli.py verify --env local
+```
+
+For a manual root deployment, provision the independent Opaque Secret with
+nonempty `admin-user` and `admin-password` keys before applying the root.
+Copy the current keys first when upgrading. Keep credentials out of Git.
+
+Verification lists Applications once per poll. It reports changed blockers,
+a heartbeat after 60 seconds without changes, and remaining blockers at
+timeout. Use `verify --env local --verbose` to see each poll command.
+`lastSyncReason=InsufficientCPU` describes the last failed sync. Check current
+Pod scheduling before resizing the VM. For an OutOfSync/Healthy Application,
+inspect the reported resource names with `argocd app diff monitoring` in
+the matching Argo CD context.
+
 ## Connection handoff
 
 Whenever connection export succeeds, the tool atomically saves a dedicated file:

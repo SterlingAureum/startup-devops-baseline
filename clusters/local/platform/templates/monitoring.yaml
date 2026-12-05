@@ -108,6 +108,10 @@ spec:
                 sizeLimit: 512Mi
         grafana:
           enabled: true
+          admin:
+            existingSecret: observability-grafana-admin
+            userKey: admin-user
+            passwordKey: admin-password
           defaultDashboardsEnabled: false
           additionalDataSources:
             - name: Loki

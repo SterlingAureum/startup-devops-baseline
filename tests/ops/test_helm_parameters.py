@@ -98,10 +98,12 @@ class HelmParameterTests(unittest.TestCase):
             children = local.render_children(root, ROOT)
         live = {item["metadata"]["name"]: healthy(item) for item in [root, *children]}
         commands = []
-        def read(*command):
+        def read(*command, **kwargs):
             commands.append(command)
             output = ""
-            if "application" in command:
+            if "applications.argoproj.io" in command:
+                output = json.dumps({"items": list(live.values())})
+            elif "application" in command:
                 name = command[command.index("application") + 1]
                 output = json.dumps(live[name])
             return subprocess.CompletedProcess([], 0, output, "")

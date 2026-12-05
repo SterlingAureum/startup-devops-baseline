@@ -16,7 +16,7 @@ and applications. Workload configuration stays in GitOps, not the CLI inventory.
 | `doctor` | Check installed tools; no live readiness claim |
 | `create` | Create named kind cluster if absent, export connection and wait for nodes |
 | `install-argocd` | Install the pinned Argo CD manifest and wait for controllers |
-| `deploy` | Fetch/pin GitOps source, render preflight, apply root Application |
+| `deploy` | Fetch/pin GitOps source, render child Applications, apply the root and print the verify command. Argo CD continues syncing after deploy returns |
 | `status` | Show nodes and Argo Applications |
 | `verify` | Check nodes, Argo and declared Application convergence; no deployment |
 | `connect` | Back up/merge selected shared kubeconfig and switch its context explicitly |

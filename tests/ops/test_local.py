@@ -3,6 +3,7 @@ from copy import deepcopy
 import io
 import json
 import os
+import shlex
 from pathlib import Path
 import shutil
 import stat
@@ -354,6 +355,26 @@ class GitOpsTests(unittest.TestCase):
             self.assertEqual(driver.verify.call_args.args[0]["spec"]["source"]["helm"], root["spec"]["source"]["helm"])
             driver.deploy.assert_not_called()
             driver.create.assert_not_called()
+
+    def test_deploy_prints_verify_for_selected_target_after_apply(self):
+        root = application("example-root")
+        with tempfile.TemporaryDirectory() as directory:
+            inventory = Path(directory) / "my inventory.yaml"
+            inventory.write_bytes(EXAMPLE_CONFIG.read_bytes())
+            for overrides in ([], ["--cluster", "another-kind", "--repo-url", "https://example.org/me/fork.git",
+                                   "--timeout", "120"]):
+                with self.subTest(overrides=overrides), patch.object(cli, "require_tools"), patch.object(
+                    cli, "deployment_inputs", return_value=(COMMIT, root, [])
+                ), patch.object(local, "Driver") as driver, redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(cli.main(["deploy", "--config", str(inventory), "--revision", "main", *overrides]), 0)
+                    driver.return_value.deploy.assert_called_once_with(root, [])
+                    driver.return_value.verify.assert_not_called()
+                    lines = output.getvalue().splitlines()
+                    self.assertIn("Applied Application argocd/example-root at " + COMMIT[:8], lines[-3])
+                    self.assertIn("wait for readiness", lines[-2])
+                    self.assertTrue(lines[-1].startswith("[next] "))
+                    self.assertEqual(shlex.split(lines[-1][7:]),
+                                     configuration.cli_hint("verify", "local", inventory) + overrides)
 
     def test_source_preflight_failure_does_not_create_cluster(self):
         with patch.object(cli.shutil, "which", return_value="/fixture/tool"), patch.object(local, "source", side_effect=configuration.OpsError("missing source")), patch.object(local, "Driver") as driver, redirect_stderr(io.StringIO()):

@@ -14,14 +14,16 @@ import yaml
 
 from configuration import ROOT, OpsError, load_yaml, repository_path, require
 import connections
+import local_grafana
 
 LocalError = OpsError
 ARGO_WORKLOADS = ("deployment/argocd-redis", "deployment/argocd-repo-server", "deployment/argocd-server",
                   "deployment/argocd-applicationset-controller", "statefulset/argocd-application-controller")
 
 
-def run(args, *, cwd=ROOT, input=None, check=True, timeout=900, env=None):
-    print("+ " + shlex.join([str(arg) for arg in args]), flush=True)
+def run(args, *, cwd=ROOT, input=None, check=True, timeout=900, env=None, trace=True):
+    if trace:
+        print("+ " + shlex.join([str(arg) for arg in args]), flush=True)
     return subprocess.run(args, cwd=cwd, input=input, text=True, capture_output=True, check=check, timeout=timeout, env=env)
 
 
@@ -141,6 +143,28 @@ def application_ready(actual, desired):
     require(not any(str(item.get("type", "")).endswith("Error") for item in status.get("conditions", [])), "Application reports an active error condition")
 
 
+def application_status(app):
+    status = app.get("status", {})
+    sync = status.get("sync", {}).get("status", "Unknown")
+    health = status.get("health", {}).get("status", "Unknown")
+    parts = [f"sync={sync}", f"health={health}"]
+    operation = status.get("operationState", {})
+    if operation.get("phase"):
+        parts.append("lastOperation=" + operation["phase"])
+    drift = [item["kind"] + "/" + item["name"] for item in status.get("resources", [])
+             if item.get("status") == "OutOfSync"]
+    if drift:
+        parts.append("drift=" + ",".join(drift[:5]))
+    if operation.get("phase") in ("Failed", "Error"):
+        failures = operation.get("syncResult", {}).get("resources", [])
+        if any("insufficient cpu" in item.get("message", "").lower() for item in failures):
+            parts.append("lastSyncReason=InsufficientCPU")
+    conditions = [item["type"] for item in status.get("conditions", []) if item.get("type")]
+    if conditions:
+        parts.append("conditions=" + ",".join(conditions))
+    return " ".join(parts)
+
+
 class Driver:
     def __init__(self, args):
         self.args = args
@@ -168,10 +192,10 @@ class Driver:
             finally:
                 self.kubeconfig = None
 
-    def kube(self, *args, input=None):
+    def kube(self, *args, input=None, trace=True):
         require(bool(self.kubeconfig), "Use an isolated kind kubeconfig")
         return run(["kubectl", "--kubeconfig", self.kubeconfig, "--context", "kind-" + self.args.cluster,
-                    "--request-timeout=30s", *args], input=input, timeout=self.args.timeout)
+                    "--request-timeout=30s", *args], input=input, timeout=self.args.timeout, trace=trace)
 
     def create(self):
         if self.args.cluster not in self.clusters():
@@ -208,9 +232,10 @@ class Driver:
             self.kube("apply", "--server-side", "-n", self.args.argocd_namespace, "-f", self.args.argocd_manifest)
             self.argo_ready()
 
-    def deploy(self, root):
+    def deploy(self, root, children):
         with self.kubernetes():
             self.kube("get", "namespace", self.args.argocd_namespace)
+            local_grafana.prepare(self.kube, children)
             self.kube("apply", "-f", "-", input=yaml.safe_dump(root))
 
     def status(self):
@@ -232,22 +257,38 @@ class Driver:
         with self.kubernetes():
             self.kube("wait", "--for=condition=Ready", "node", "--all", f"--timeout={self.args.timeout}s")
             self.argo_ready()
-            deadline = time.monotonic() + self.args.timeout
+            start = time.monotonic()
+            deadline = start + self.args.timeout
+            previous = None
+            next_report = start
             while True:
-                name = self.args.root_application
                 try:
-                    application_ready(self.root(), expected_root)
-                    for child in children:
-                        name = child["metadata"]["name"]
-                        actual = json.loads(self.kube("-n", self.args.argocd_namespace, "get", "application", name, "-o", "json").stdout)
-                        application_ready(actual, child)
+                    response = self.kube("-n", self.args.argocd_namespace, "get", "applications.argoproj.io",
+                                         "-o", "json", trace=getattr(self.args, "verbose", False))
+                    live = {app["metadata"]["name"]: app for app in json.loads(response.stdout)["items"]}
+                    pending = []
+                    for desired in [expected_root, *children]:
+                        name = desired["metadata"]["name"]
+                        if name not in live:
+                            pending.append(name + ": not yet present")
+                            continue
+                        try:
+                            application_ready(live[name], desired)
+                        except OpsError as error:
+                            pending.append(name + ": " + str(error) + " " + application_status(live[name]))
+                except (subprocess.CalledProcessError, KeyError, ValueError) as error:
+                    pending = ["Cannot read Argo Applications: " + str(error)]
+                if not pending:
                     print("PASS: kind nodes, Argo controllers and declared GitOps Applications; business runtime checks are separate")
                     return
-                except (OpsError, subprocess.CalledProcessError, KeyError, ValueError) as error:
-                    if time.monotonic() >= deadline:
-                        raise OpsError("GitOps verification timed out at " + name + ": " + str(error)) from error
-                    print("Waiting for " + name + ": " + str(error), flush=True)
-                    time.sleep(min(5, max(0, deadline - time.monotonic())))
+                now = time.monotonic()
+                if now >= deadline:
+                    raise OpsError("GitOps verification timed out: " + "; ".join(pending))
+                if previous != pending or now >= next_report:
+                    print(f"[wait] GitOps {now - start:.0f}s: " + "; ".join(pending), flush=True)
+                    previous = pending
+                    next_report = now + 60
+                time.sleep(min(5, deadline - now))
 
     def connect(self):
         connections.connect(self.connection(), self.args.cluster, self.args.kubeconfig_file)

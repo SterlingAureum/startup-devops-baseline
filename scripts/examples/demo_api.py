@@ -27,7 +27,7 @@ STEPS = {
     "create": ["check kind cluster", "create if absent", "wait for nodes"],
     "install-argocd": ["read private kind kubeconfig", "install pinned Argo CD", "wait for controllers"],
     "build": ["require clean committed source", "build or reuse commit-tagged image", "load into named kind cluster"],
-    "deploy": ["verify pushed source matches clean checkout", "verify local image source label", "apply pinned root Application"],
+    "deploy": ["verify pushed source matches clean checkout", "verify local image source label", "prepare Grafana Secret if requested", "apply pinned root Application"],
     "status": ["read named kind cluster nodes and Argo Applications"],
     "verify": ["resolve requested or already deployed source commit", "render configuration from that fetched commit", "wait for root and expected child Applications", "wait for the stable Rollout and its ready Pods", "verify local image identity, HTTP and metrics"],
     "destroy": ["require exact cluster-name confirmation", "delete only named kind cluster"],
@@ -98,7 +98,7 @@ def tools_for(command):
         "create": ("docker", "kind", "kubectl"),
         "install-argocd": ("kind", "kubectl"),
         "build": ("docker", "kind", "git"),
-        "deploy": ("docker", "kind", "kubectl", "git"),
+        "deploy": ("docker", "kind", "kubectl", "git", "helm"),
         "status": ("kind", "kubectl"),
         "verify": ("kind", "kubectl", "git", "helm"),
         "destroy": ("kind",),
@@ -191,9 +191,8 @@ class Driver(lifecycle.Driver):
         require(self.image_label(image_for(commit)).stdout.strip() == commit, "Build and load the matching source image first")
         # Reload on deploy so a recreated kind cluster cannot use an absent image.
         run(["kind", "load", "docker-image", image_for(commit), "--name", self.args.cluster], timeout=self.args.timeout)
-        with self.kubernetes():
-            self.kube("get", "namespace", "argocd")
-            self.kube("apply", "-f", "-", input=yaml.safe_dump(root_application(self.args, commit)))
+        root = root_application(self.args, commit)
+        super().deploy(root, lifecycle.render_children(root, ROOT))
 
 
     def deployed_revision(self):

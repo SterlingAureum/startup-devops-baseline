@@ -39,6 +39,10 @@ STEPS = {
 }
 
 
+class KindDestroyConfirmationError(OpsError):
+    """The local deletion was stopped before contacting kind."""
+
+
 class SelectEnvironment(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         namespace.env = values
@@ -125,6 +129,7 @@ def configure(args, local_only=False):
             if getattr(args, key) is not None:
                 retry.extend(["--" + key.replace("_", "-"), getattr(args, key)])
         raise OpsError(f"{reason} state-bootstrap requires an AWS environment. Example: {shlex.join(retry)}")
+    cluster_override = args.cluster
     require(args.command != "plan", "plan requires an AWS environment")
     for argument, section, key in (("cluster", "kind", "cluster"), ("node_image", "kind", "node_image"),
                                    ("http_port", "kind", "http_port"), ("https_port", "kind", "https_port"),
@@ -151,8 +156,16 @@ def configure(args, local_only=False):
         require(bool(args.revision), f"Supply --revision or gitops.revision for {args.command}")
     if args.command in ("up", "install-argocd", "preflight"):
         require(args.argocd_namespace == "argocd", "Pinned bootstrap supports namespace argocd")
-    if args.command == "destroy":
-        require(args.confirm == args.cluster, "Destroy requires --confirm equal to the selected kind cluster name")
+    if args.command == "destroy" and args.confirm != args.cluster:
+        hint = cli_hint("destroy", args.env, args.config)
+        if cluster_override:
+            hint.extend(["--cluster", cluster_override])
+        if args.dry_run:
+            hint.append("--dry-run")
+        hint.extend(["--confirm", args.cluster])
+        raise KindDestroyConfirmationError(
+            f"Deletion of kind cluster {args.cluster!r} requires its exact name as confirmation. "
+            f"No resources were deleted.\n[next] {shlex.join(hint)}")
     return env
 
 
@@ -432,6 +445,9 @@ def dispatch(args, local_only):
             print("To use ordinary kubectl, explicitly connect: " + shlex.join(
                 cli_hint("connect", args.env, args.config) + ["--cluster", args.cluster]))
         return 0
+    except KindDestroyConfirmationError as error:
+        print("FAILED: " + str(error), file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         if args.aws_target and args.command in ("plan", "create", "up"):
             print("AWS provisioning interrupted. Rerun plan to inspect current state.", file=sys.stderr)

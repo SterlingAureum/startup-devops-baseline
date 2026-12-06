@@ -39,8 +39,8 @@ STEPS = {
 }
 
 
-class KindDestroyConfirmationError(OpsError):
-    """The local deletion was stopped before contacting kind."""
+class KindInputError(OpsError):
+    """Local input validation stopped the command before contacting kind."""
 
 
 class SelectEnvironment(argparse.Action):
@@ -129,6 +129,7 @@ def configure(args, local_only=False):
             if getattr(args, key) is not None:
                 retry.extend(["--" + key.replace("_", "-"), getattr(args, key)])
         raise OpsError(f"{reason} state-bootstrap requires an AWS environment. Example: {shlex.join(retry)}")
+    supplied = vars(args).copy()
     cluster_override = args.cluster
     require(args.command != "plan", "plan requires an AWS environment")
     for argument, section, key in (("cluster", "kind", "cluster"), ("node_image", "kind", "node_image"),
@@ -152,8 +153,21 @@ def configure(args, local_only=False):
     args.argocd_manifest = env["argocd"]["manifest"]
     args.timeout = env.get("timeout", 900)
     require(not args.kubeconfig_file or args.command == "connect", "--kubeconfig-file is only valid for connect")
-    if args.command in ("deploy", "up") or args.check_inputs:
-        require(bool(args.revision), f"Supply --revision or gitops.revision for {args.command}")
+    if (args.command in ("deploy", "up") or args.check_inputs) and not args.revision:
+        retry = cli_hint(args.command, args.env, args.config)
+        for option in ("cluster", "repo_url", "timeout", "http_port", "https_port", "node_image", "argocd_manifest"):
+            value = supplied[option]
+            if value is not None:
+                retry.extend(["--" + option.replace("_", "-"), str(value)])
+        for flag in ("dry_run", "check_inputs", "verbose"):
+            if getattr(args, flag):
+                retry.append("--" + flag.replace("_", "-"))
+        retry.extend(["--revision", "main"])
+        raise KindInputError(
+            f"Choose a GitOps revision for {args.env}/{args.command}. "
+            "Use a branch (main), tag (v0.12.4), or full 40-character commit SHA available in the selected remote repository.\n"
+            f"[info] To reuse a default, set environments.{args.env}.gitops.revision in {args.config.expanduser().resolve()}. "
+            "--revision overrides that setting.\n[next] " + shlex.join(retry))
     if args.command in ("up", "install-argocd", "preflight"):
         require(args.argocd_namespace == "argocd", "Pinned bootstrap supports namespace argocd")
     if args.command == "destroy" and args.confirm != args.cluster:
@@ -163,7 +177,7 @@ def configure(args, local_only=False):
         if args.dry_run:
             hint.append("--dry-run")
         hint.extend(["--confirm", args.cluster])
-        raise KindDestroyConfirmationError(
+        raise KindInputError(
             f"Deletion of kind cluster {args.cluster!r} requires its exact name as confirmation. "
             f"No resources were deleted.\n[next] {shlex.join(hint)}")
     return env
@@ -445,7 +459,7 @@ def dispatch(args, local_only):
             print("To use ordinary kubectl, explicitly connect: " + shlex.join(
                 cli_hint("connect", args.env, args.config) + ["--cluster", args.cluster]))
         return 0
-    except KindDestroyConfirmationError as error:
+    except KindInputError as error:
         print("FAILED: " + str(error), file=sys.stderr)
         return 1
     except KeyboardInterrupt:

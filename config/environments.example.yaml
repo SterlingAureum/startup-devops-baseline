@@ -24,8 +24,9 @@ environments:
       https_port: 8443
     gitops:
       repository: https://github.com/SterlingAureumT1/baseline-personal-demo.git
-      # A real deploy/up needs --revision or a revision here.
-      revision: null
+      # Deploy the remote main branch by default. Use --revision to override it.
+      # Set null to require an explicit branch, tag, or commit for each deployment.
+      revision: main
       root_application: startup-devops-root
       # Parent-chart wiring, not application parameters. These placeholders
       # are expanded only after the Git ref has resolved to an immutable commit.

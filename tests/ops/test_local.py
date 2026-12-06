@@ -110,11 +110,18 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_kind_preflight_requires_revision_and_up_tools_before_fetch(self):
         with patch.object(local, "source") as source, patch.object(cli.shutil, "which", return_value=None) as which:
-            with redirect_stderr(io.StringIO()) as error:
-                self.assertEqual(cli.main(["--config", str(EXAMPLE_CONFIG), "preflight", "--check-inputs"]), 1)
-                self.assertIn("--check-inputs --revision main", error.getvalue())
-                # The retry hint may resolve the Python interpreter before tool checks.
-                self.assertTrue(all(call.args == ("python3",) for call in which.call_args_list))
+            self.assertEqual(args("up").revision, "main")
+            self.assertEqual(args("deploy", "--revision", COMMIT).revision, COMMIT)
+            with tempfile.TemporaryDirectory() as tmp:
+                inventory = Path(tmp) / "inventory.yaml"
+                doc = yaml.safe_load(EXAMPLE_CONFIG.read_text())
+                doc["environments"]["local"]["gitops"]["revision"] = None
+                inventory.write_text(yaml.safe_dump(doc))
+                with redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(cli.main(["--config", str(inventory), "preflight", "--check-inputs"]), 1)
+                    self.assertIn("--check-inputs --revision main", error.getvalue())
+                    # The retry hint may resolve the Python interpreter before tool checks.
+                    self.assertTrue(all(call.args == ("python3",) for call in which.call_args_list))
             with redirect_stderr(io.StringIO()) as error:
                 self.assertEqual(cli.main(["--config", str(EXAMPLE_CONFIG), "preflight", "--check-inputs", "--revision", "main"]), 1)
                 self.assertIn("Missing tools", error.getvalue())
@@ -127,7 +134,7 @@ class ConfigurationTests(unittest.TestCase):
                 run.assert_not_called()
 
     def test_invalid_targets_fail_before_tools(self):
-        for extra in (["create", "--cluster", "../prod"], ["destroy"], ["up"], ["show", "--env", "missing"],
+        for extra in (["create", "--cluster", "../prod"], ["destroy"], ["show", "--env", "missing"],
                       ["create", "--repo-url", "https://user:token@example.invalid/repo.git"],
                       ["create", "--timeout", "0"], ["status", "--kubeconfig-file", "/tmp/not-used"]):
             with self.subTest(extra=extra), patch.object(local, "run") as run, redirect_stderr(io.StringIO()):

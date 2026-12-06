@@ -59,12 +59,14 @@ python3 scripts/ops/cli.py init-config
 Edit the local environment's cluster/repository/revision as appropriate, then:
 
 ```bash
-python3 scripts/ops/cli.py show --config ~/.config/startup-devops-baseline/environments.yaml --env local
-python3 scripts/ops/cli.py up --config ~/.config/startup-devops-baseline/environments.yaml --env local --revision YOUR_PUSHED_REF --dry-run
-python3 scripts/ops/cli.py up --config ~/.config/startup-devops-baseline/environments.yaml --env local --revision YOUR_PUSHED_REF
+python3 scripts/ops/cli.py show --env local
+python3 scripts/ops/cli.py up --env local --dry-run
+python3 scripts/ops/cli.py up --env local
 ```
 
-Replace `YOUR_PUSHED_REF`; do not paste it literally. Commit/push GitOps changes
+New inventories select `main`. To override it once, pass `--revision` with a
+remote branch, tag, or full commit SHA. Existing inventories keep their configured
+revision; set `environments.local.gitops.revision` to `main` to opt in. Push GitOps changes
 before selecting them. Lifecycle deploy/up fetch the root from the selected Git
 commit and do not use uncommitted working-tree changes or build application code.
 Root and same-repository children must pin that commit; parent-chart Git wiring

@@ -25,7 +25,7 @@ environments:
     gitops:
       repository: https://github.com/SterlingAureum/startup-devops-baseline.git
       # A real deploy/up needs --revision or a revision here.
-      revision: null
+      revision: main
       root_application: startup-devops-root
       # Parent-chart wiring, not application parameters. These placeholders
       # are expanded only after the Git ref has resolved to an immutable commit.

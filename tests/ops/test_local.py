@@ -112,8 +112,9 @@ class ConfigurationTests(unittest.TestCase):
         with patch.object(local, "source") as source, patch.object(cli.shutil, "which", return_value=None) as which:
             with redirect_stderr(io.StringIO()) as error:
                 self.assertEqual(cli.main(["--config", str(EXAMPLE_CONFIG), "preflight", "--check-inputs"]), 1)
-                self.assertIn("--revision", error.getvalue())
-                which.assert_not_called()
+                self.assertIn("--check-inputs --revision main", error.getvalue())
+                # The retry hint may resolve the Python interpreter before tool checks.
+                self.assertTrue(all(call.args == ("python3",) for call in which.call_args_list))
             with redirect_stderr(io.StringIO()) as error:
                 self.assertEqual(cli.main(["--config", str(EXAMPLE_CONFIG), "preflight", "--check-inputs", "--revision", "main"]), 1)
                 self.assertIn("Missing tools", error.getvalue())

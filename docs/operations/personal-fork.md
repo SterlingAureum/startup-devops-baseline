@@ -42,7 +42,9 @@ python3 scripts/ops/cli.py init-config --env aws-dev
 
 Review the two private files printed by the CLI. In environments.yaml, select
 your AWS account and profile. Keep the aws-dev local backend and database mode
-`none`. In aws-dev.tfvars set your restricted EKS access CIDRs and select:
+`none`. In aws-dev.tfvars set your restricted EKS access CIDRs. A newly initialized
+file already selects the following endpoint. For an older private file, select
+it explicitly when preparing a fresh database-free environment:
 
 ```hcl
 demo_endpoint_mode = "alb-http"

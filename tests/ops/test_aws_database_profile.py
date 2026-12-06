@@ -32,12 +32,21 @@ class DevDatabaseProfileTests(unittest.TestCase):
             inventory = Path(tmp) / "env.yaml"
             doc = yaml.safe_load(EXAMPLE_CONFIG.read_text())
             entry = doc["environments"][f"aws-{stage}"]
+            command = ["preflight", "--env", f"aws-{stage}", "--config", str(inventory)]
+            if stage == "dev":
+                # CNPG uses the standard HTTPS profile. The personal dev template uses HTTP.
+                variables = Path(tmp) / "standard.tfvars.json"
+                variables.write_text(json.dumps({"demo_endpoint_mode": "https",
+                                                 "eks_public_access_cidrs": ["192.0.2.1/32"]}))
+                entry["terraform"]["variables_file"] = variables.name
+                entry["terraform"]["backend"] = {"type": "local", "path": str(Path(tmp) / "terraform.tfstate")}
+                command.append("--check-inputs")
             profiles = {}
             for mode in ("cnpg", "none"):
                 entry["database"] = {"mode": mode}
                 inventory.write_text(yaml.safe_dump(doc))
                 with redirect_stdout(io.StringIO()) as log:
-                    self.assertEqual(cli.main(["preflight", "--env", f"aws-{stage}", "--config", str(inventory)]), 0)
+                    self.assertEqual(cli.main(command), 0)
                 report = json.loads(log.getvalue())
                 self.assertEqual(report["database_mode"], mode)
                 root = ROOT / report["terraform_execution_root"]

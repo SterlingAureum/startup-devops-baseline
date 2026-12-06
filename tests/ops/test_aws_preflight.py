@@ -29,6 +29,10 @@ class AwsPreflightTests(unittest.TestCase):
             variables = folder / "aws-dev.tfvars"
             template = ROOT / "infra/terraform/aws/environments/dev/terraform.tfvars.example"
             self.assertEqual(variables.read_bytes(), template.read_bytes())
+            inputs = aws.read_inputs(variables)
+            self.assertEqual(inputs["demo_endpoint_mode"], "alb-http")
+            self.assertNotIn("demo_api_hostname", inputs)
+            self.assertNotIn("route53_hosted_zone_name", inputs)
             self.assertEqual(variables.stat().st_mode & 0o777, 0o600)
             variables.write_text("personal edits")
             self.assertEqual(cli.main(args), 0)

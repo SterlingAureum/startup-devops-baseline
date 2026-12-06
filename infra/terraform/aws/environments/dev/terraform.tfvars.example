@@ -52,11 +52,13 @@ eks_endpoint_private_access = true
 eks_enabled_cluster_log_types  = []
 eks_cluster_log_retention_days = 14
 
-# For a fresh, database-free personal fork with no domain, uncomment:
-# demo_endpoint_mode = "alb-http"
-# The following two values apply to HTTPS only.
-route53_hosted_zone_name = "aureumstack.com"
-demo_api_hostname        = "demo.dev.aureumstack.com"
+# Fresh personal dev (database.mode = none): use the ALB hostname over HTTP.
+demo_endpoint_mode = "alb-http"
+# For HTTPS, replace the line above with the three settings below. Use your
+# hosted zone and the hostname configured in your GitOps and delivery settings.
+# demo_endpoint_mode        = "https"
+# route53_hosted_zone_name  = "example.com"
+# demo_api_hostname         = "demo.dev.example.com"
 
 eks_node_group_name     = "general"
 eks_node_instance_types = ["t3.medium"]

@@ -1,12 +1,11 @@
 image:
-  repository: ghcr.io/sterlingaureum/startup-devops-baseline/demo-api
-  tag: "sha-f0736dc"
-  digest: "sha256:8c6dfd32a391e1d5f255e026b3b5f6c4bd5fc526f1aa29dd03908e37521209ee"
-
+  repository: ghcr.io/sterlingaureumt1/baseline-personal-demo/demo-api
+  tag: sha-591baf6
+  digest: sha256:8aefb7cc066e544953aa9213e9ab6addbf2e415c61ee6be4f2612884ae3b5cc2
 release:
-  applicationVersion: "sha-f0736dc"
-
+  applicationVersion: sha-591baf6
 delivery:
-  sourceRepository: "SterlingAureum/startup-devops-baseline"
-  sourceCommit: "f0736dcb8b1e5a36f2faf0594f9ef222ed9268b7"
-  workflowRunId: "36282584006"
+  sourceRepository: SterlingAureumT1/baseline-personal-demo
+  sourceCommit: 591baf616e17cd0bf4bd01817c95b8656f10a7fc
+  workflowRunId: '47770577990'
+  workflowRunAttempt: '2'

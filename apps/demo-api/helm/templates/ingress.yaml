@@ -15,8 +15,9 @@ metadata:
   labels:
     {{- include "demo-api.labels" . | nindent 4 }}
   {{- $annotations := dict }}
+  {{- $excluded := .Values.ingress.excludeAnnotations | default (list) }}
   {{- range $key, $value := .Values.ingress.annotations }}
-    {{- if ne $value nil }}{{- $_ := set $annotations $key $value }}{{- end }}
+    {{- if and (ne $value nil) (not (has $key $excluded)) }}{{- $_ := set $annotations $key $value }}{{- end }}
   {{- end }}
   {{- with $annotations }}
   annotations:

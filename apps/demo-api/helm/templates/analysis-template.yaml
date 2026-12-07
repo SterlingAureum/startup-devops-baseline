@@ -147,7 +147,7 @@ spec:
       interval: {{ $web.interval | default "15s" }}
       count: {{ $web.count | default 3 }}
       failureLimit: {{ $web.failureLimit | default 1 }}
-      successCondition: result.status == "ready" && result.database == "ok"
+      successCondition: result.status == "ready" && result.database == {{ ternary "ok" "disabled" .Values.database.enabled | quote }}
       provider:
         web:
           url: {{ $web.readyUrl | quote }}

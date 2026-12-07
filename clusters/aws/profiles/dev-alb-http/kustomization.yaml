@@ -12,8 +12,9 @@ patches:
         value:
           annotations:
             alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80}]'
-            alb.ingress.kubernetes.io/ssl-redirect: null
-            alb.ingress.kubernetes.io/ssl-policy: null
+          excludeAnnotations:
+            - alb.ingress.kubernetes.io/ssl-redirect
+            - alb.ingress.kubernetes.io/ssl-policy
           hosts:
             - paths:
                 - path: /

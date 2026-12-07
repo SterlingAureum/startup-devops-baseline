@@ -72,31 +72,26 @@ If that image is unavailable, publish and merge the fork image below first.
 
 ## Release one image
 
-Use a GitHub CLI login with permission to manage Actions secrets and variables
-on the fork. Replace YOUR-LOGIN with the fork owner and adjust the repository
-name if you renamed it. Check the displayed target before writing settings.
+In the fork owner's GitHub account, create a fine-grained personal access token.
+Select only the fork and grant Contents and Pull requests read/write. In the
+fork's Settings > Secrets and variables > Actions, add the repository secret
+`DELIVERY_PR_TOKEN`. Adding this secret enables publication after a qualifying
+application change is merged to the fork's main branch and passes checks.
+The workflow uses its own GitHub token to push the image to GHCR.
+
+To rehearse the automatic path, merge an application source change into the
+fork's main. Alternatively, run delivery checks on main with publish_image
+selected to request one build. With GitHub CLI:
 
 ```bash
-fork=YOUR-LOGIN/startup-devops-baseline
-gh repo view "$fork" --json nameWithOwner,isFork,visibility,defaultBranchRef
+gh workflow run delivery-validate.yaml --repo OWNER/FORK --ref main -f publish_image=true
 ```
 
-Create a fine-grained personal access token restricted to this fork, with
-Contents and Pull requests read/write for the existing release PR writer.
-Set the token at the interactive prompt. Apply the repository variables from
-the supplied file and inspect the resulting settings.
-
-```bash
-gh secret set DELIVERY_PR_TOKEN --repo "$fork"
-gh variable set --repo "$fork" --env-file delivery/standard/personal-publish.env.example
-gh variable list --repo "$fork"
-gh workflow run delivery-validate.yaml --repo "$fork" --ref main -f publish_image=true
-```
-
-Expect delivery checks, followed by delivery image and a dev release PR. The
-variable file enables publication and sets the runtime and prod switches to
-false. The publish job uses its GitHub workflow token for GHCR. An ordinary
-app source change merged to main also exercises this route.
+Expect delivery checks, then delivery image and a dev release PR. The delivery
+image run summary reports the publication decision. Repository variables are
+optional. Set `DELIVERY_PUBLISH_ENABLED=false` to pause both publish paths.
+Remove that override to resume with the configured secret. An explicit value
+of true requires the secret. Runtime verification and prod remain opt-in.
 
 Before merging the release PR, check that it changes only the aws-dev release
 file and that the image and source repository belong to the fork. For a newly

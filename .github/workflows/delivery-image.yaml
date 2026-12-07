@@ -12,7 +12,6 @@ permissions:
 jobs:
   route:
     if: >-
-      (vars.DELIVERY_PUBLISH_ENABLED == 'true' || github.event.workflow_run.event == 'workflow_dispatch') &&
       github.event.workflow_run.conclusion == 'success' &&
       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
       github.event.workflow_run.head_branch == 'main' &&
@@ -22,7 +21,7 @@ jobs:
       contents: read
       actions: read
     outputs:
-      application: ${{ steps.route.outputs.application }}
+      publish: ${{ steps.policy.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,13 +35,42 @@ jobs:
           path: ${{ runner.temp }}/checked-delivery
       - id: route
         run: python3 scripts/delivery/check_plan.py consume "${RUNNER_TEMP}/checked-delivery/checked-plan.json"
+      - name: Decide whether to publish the checked revision
+        id: policy
+        env:
+          REQUESTED: ${{ steps.route.outputs.application }}
+          OVERRIDE: ${{ vars.DELIVERY_PUBLISH_ENABLED }}
+          HAS_PR_TOKEN: ${{ secrets.DELIVERY_PR_TOKEN != '' }}
+        run: |
+          publish=false
+          rc=0
+          if [[ "$REQUESTED" != true ]]; then
+            reason="Skipped: the checked delivery plan did not select image publication."
+          elif [[ "${OVERRIDE,,}" == false ]]; then
+            reason="Paused by DELIVERY_PUBLISH_ENABLED=false."
+          elif [[ -n "$OVERRIDE" && "${OVERRIDE,,}" != true ]]; then
+            reason="Set DELIVERY_PUBLISH_ENABLED to true or false, or remove the variable."
+            rc=1
+          elif [[ "$HAS_PR_TOKEN" == true ]]; then
+            publish=true
+            reason="Publishing the checked image and preparing a dev release PR."
+          elif [[ -z "$OVERRIDE" ]]; then
+            reason="Skipped: set the DELIVERY_PR_TOKEN repository secret to enable publishing."
+          else
+            reason="Publication enabled: configure the missing DELIVERY_PR_TOKEN repository secret."
+            rc=1
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "$reason" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$rc" == 1 ]]; then echo "::error::$reason"; fi
+          exit "$rc"
 
   publish:
     concurrency:
       group: delivery-image-${{ github.event.workflow_run.head_sha }}
       cancel-in-progress: false
     needs: route
-    if: needs.route.outputs.application == 'true' && vars.DELIVERY_PUBLISH_ENABLED == 'true'
+    if: needs.route.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -56,10 +84,6 @@ jobs:
       image: ${{ steps.publish.outputs.image }}
       attempt: ${{ steps.publish.outputs.attempt }}
     steps:
-      - name: Require PR automation credentials before building
-        env:
-          DELIVERY_PR_TOKEN: ${{ secrets.DELIVERY_PR_TOKEN }}
-        run: test -n "${DELIVERY_PR_TOKEN}" || { echo 'Configure DELIVERY_PR_TOKEN first'; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}

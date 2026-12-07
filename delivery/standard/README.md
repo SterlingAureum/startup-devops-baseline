@@ -116,15 +116,16 @@ To inspect the resolved path offline, run
 
 ## Optional cloud jobs
 
-For a public personal fork, use the [variable import and first release instructions](../../docs/operations/personal-fork.md).
+For a public personal fork, use the [first release instructions](../../docs/operations/personal-fork.md).
 
 | Variable | Meaning |
 | --- | --- |
-| `DELIVERY_PUBLISH_ENABLED=true` | Permit image publication after successful main checks and preparation of a dev release PR |
+| `DELIVERY_PUBLISH_ENABLED=true` | Require the PR token for an eligible publication. Set false to pause publication |
 | `DELIVERY_RUNTIME_ENABLED=true` | Permit read-only acceptance against existing trusted runtime runners/clusters and subsequent promotion PR preparation |
 | `DELIVERY_PROD_ENABLED=true` | Permit prod runtime acceptance. Promotion into prod also requires a configured prod destination. |
 
-All three are unset/disabled by default. Checks run without them. The obsolete
+With no publish override, setting the DELIVERY_PR_TOKEN repository secret enables
+publication. Runtime and prod default to disabled. Checks run without variables. The obsolete
 `DELIVERY_FLOW_ENABLED` can be removed from repository settings after migration.
 
 Publication uses GHCR and `DELIVERY_PR_TOKEN` for a bot with narrowly scoped

@@ -156,7 +156,7 @@ def app_info() -> Dict[str, Any]:
 def root() -> Dict[str, Any]:
     return {
         "message": "startup-devops-baseline demo-api is running",
-        "release_marker": "personal-fork-01",
+        "release_marker": "personal-fork-02",
         "service": app_info(),
     }
 

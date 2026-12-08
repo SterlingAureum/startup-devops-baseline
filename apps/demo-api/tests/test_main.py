@@ -60,7 +60,7 @@ class ApplicationEndpointTests(unittest.TestCase):
         response = main.root()
 
         self.assertIn("service", response)
-        self.assertEqual(response["release_marker"], "personal-fork-01")
+        self.assertEqual(response["release_marker"], "personal-fork-02")
         self.assertEqual(response["service"]["name"], main.APP_NAME)
         self.assertEqual(response["service"]["version"], main.APP_VERSION)
         self.assertEqual(response["service"]["environment"], main.APP_ENV)

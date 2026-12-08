@@ -4,6 +4,7 @@
     "dev": "aws-dev",
     "test": "aws-test"
   },
+  "additional_apps": {},
   "paths": {
     "application": [
       "apps/demo-api/src/",

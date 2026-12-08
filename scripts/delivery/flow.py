@@ -11,6 +11,7 @@ import tempfile
 
 import yaml
 
+import additional_apps
 from common import (COMMIT, DIGEST, IDENTITY_FIELDS, ROOT, Rejected, UniqueLoader, config, emit_output,
                     fingerprint, git, identity, load_yaml, promotion_chain, promotion_source, release, repo_path, run)
 from gitops import render_environment
@@ -27,9 +28,11 @@ def classify(paths, cfg, full_checks=False):
     def known(path):
         return any(any(path.startswith(prefix) if prefix.endswith(("/", "-")) else path == prefix
                        for prefix in prefixes) for prefixes in cfg["paths"].values())
+    roots = additional_apps.app_roots(cfg)
     documentation = ("README.md", "CHANGELOG.md", "LICENSE")
     shared = full_checks or affected("shared") or any(
-        not known(path) and path not in documentation and not path.startswith(("docs/", "archive/"))
+        not known(path) and not path.startswith(tuple(roots.values()))
+        and path not in documentation and not path.startswith(("docs/", "archive/"))
         for path in paths
     )
     app = affected("application")
@@ -52,7 +55,8 @@ def classify(paths, cfg, full_checks=False):
             runtime.append(name)
     if app or shared:
         selected.update(cfg["environments"])
-    return {"application": app, "tests": app or shared, "iac": affected("iac") or shared,
+    return {"additional_tasks": additional_apps.tasks(paths, cfg, roots, shared),
+            "application": app, "tests": app or shared, "iac": affected("iac") or shared,
             "platform": platform or shared, "render": bool(selected),
             "environments": sorted(selected), "runtime_targets": sorted(runtime),
             "dev_release_changed": cfg["promotion"]["dev"] in runtime}
@@ -313,6 +317,9 @@ def main():
     render = sub.add_parser("render")
     render.add_argument("--environment", required=True)
     sub.add_parser("platform")
+    extra = sub.add_parser("check-additional-app")
+    extra.add_argument("--app", required=True)
+    extra.add_argument("--environment")
     sub.add_parser("test-app")
     pr = sub.add_parser("pr")
     pr.add_argument("--target", required=True)
@@ -360,6 +367,8 @@ def main():
             print(f"PASS: rendered application for {args.environment}")
         elif args.command == "platform":
             platform_check()
+        elif args.command == "check-additional-app":
+            additional_apps.check(cfg, args.app, args.environment)
         elif args.command == "test-app":
             command = cfg["application"]["test_command"]
             if command:

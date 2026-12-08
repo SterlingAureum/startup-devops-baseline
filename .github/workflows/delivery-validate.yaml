@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       application: ${{ steps.route.outputs.application }}
+      additional_tasks: ${{ steps.route.outputs.additional_tasks }}
       application_id: ${{ steps.route.outputs.application_id }}
       tests: ${{ steps.route.outputs.tests }}
       iac: ${{ steps.route.outputs.iac }}
@@ -102,6 +103,28 @@ jobs:
         run: |
           python3 -m pip install PyYAML==6.0.3
           python3 scripts/delivery/flow.py test-app
+
+  additional-apps:
+    needs: route
+    if: needs.route.outputs.additional_tasks != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.route.outputs.additional_tasks) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install PyYAML==6.0.3
+      - name: Check registered application
+        env:
+          APP: ${{ matrix.app }}
+          ENVIRONMENT: ${{ matrix.environment }}
+        run: |
+          args=(--app "$APP")
+          if [[ -n "$ENVIRONMENT" ]]; then args+=(--environment "$ENVIRONMENT"); fi
+          python3 scripts/delivery/flow.py check-additional-app "${args[@]}"
 
   render:
     needs: route
@@ -189,7 +212,7 @@ jobs:
   quality-gates:
     name: delivery quality-gates
     if: always()
-    needs: [route, repository, unit, application, render, platform, iac, promotion]
+    needs: [route, repository, unit, application, additional-apps, render, platform, iac, promotion]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

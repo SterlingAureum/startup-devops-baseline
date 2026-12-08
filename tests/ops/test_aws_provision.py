@@ -177,7 +177,7 @@ class ProvisionTests(unittest.TestCase):
                         patch.object(deploy, "lifecycle_lock", return_value=nullcontext(folder)), \
                         patch.object(deploy, "provision", side_effect=provision_step), patch.object(deploy, "run", side_effect=run), \
                         patch.object(deploy, "aws_private_path", return_value=folder / "kubeconfig"), \
-                        patch.object(deploy, "kustomize", return_value=[]), patch.object(deploy, "check_deploy_target", return_value=False), \
+                        patch.object(deploy, "cluster_children", return_value={}), patch.object(deploy, "check_deploy_target", return_value=False), \
                         patch.object(deploy.Cluster, "k") as kubectl, patch.object(deploy, "prepare"), patch.object(deploy, "gitops"), \
                         patch.object(deploy, "complete"), patch.object(deploy, "check_apps") as healthy, \
                         redirect_stdout(io.StringIO()) as log, redirect_stderr(io.StringIO()):

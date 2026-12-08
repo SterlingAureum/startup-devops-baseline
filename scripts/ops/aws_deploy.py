@@ -19,7 +19,7 @@ import ops_log
 from aws_retention import live_database_storage
 from aws_database import database_variables
 from aws_cnpg import wait_for_cnpg
-from aws_preflight import execution_root, inspect, kustomize, local_file
+from aws_preflight import execution_root, inspect, cluster_children, local_file
 from aws_state import check_selected_state, initialize_backend, lifecycle_directory
 from aws_standard_demo import complete, seed_database, refresh_consumers, reconcile_dns
 from aws_provision import provision
@@ -378,8 +378,7 @@ def apply_outputs(g, report, env, out, folder, tmp, adopt, *, operation="deploy"
         print(kubectl_hint(g.path, g.context), flush=True)
         return
     root = load_yaml((ROOT / report["gitops_root"]).read_text())
-    children = {doc["metadata"]["name"]: doc for doc in kustomize(root["spec"]["source"]["path"])
-                if doc and doc["kind"] == "Application"}
+    children = cluster_children(root, report["stage"], g.context)
     adding_database = check_deploy_target(g, root, children)
     # A successful redeploy can change data on the same EBS volume IDs.
     # Invalidate the previous cleanup checkpoint before the first cluster write.

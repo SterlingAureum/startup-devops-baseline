@@ -1,6 +1,7 @@
 """Offline preparation for the standard personal dev/test AWS environments."""
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import shlex
@@ -12,6 +13,7 @@ from urllib.parse import urlsplit
 import yaml
 
 import ops_log
+from aws_gitops import cluster_patches
 from aws_state import backend_path, local_snapshot
 from configuration import ROOT, OpsError, UniqueLoader, cli_hint, endpoint_manifest, load_yaml, require
 
@@ -114,9 +116,34 @@ def local_file(value, config_dir):
 def kustomize(path):
     source = (ROOT / path).resolve()
     require(source.is_relative_to(ROOT) and source.is_dir(), "Missing repository Kustomize directory")
+    return render_directory(source)
+
+
+def render_directory(source):
     result = ops_log.invoke(subprocess.run, ["kubectl", "kustomize", str(source)], check=True, text=True,
                             capture_output=True, timeout=90)
     return list(yaml.load_all(result.stdout, Loader=UniqueLoader))
+
+
+def cluster_children(root, stage, cluster):
+    source = root["spec"]["source"]
+    patches = cluster_patches(stage, cluster)
+    if patches:
+        options = source.setdefault("kustomize", {})
+        require(not (set(options) - {"patches"}), "Unsupported standard root Kustomize options")
+        options.setdefault("patches", []).extend(patches)
+        # Render the same source and inline patches that repo-server will reconcile.
+        with tempfile.TemporaryDirectory() as folder:
+            overlay = Path(folder)
+            path = (ROOT / source["path"]).resolve()
+            require(path.is_relative_to(ROOT) and path.is_dir(), "Missing GitOps source directory")
+            (overlay / "kustomization.yaml").write_text(yaml.safe_dump({
+                "resources": [os.path.relpath(path, overlay)], "patches": options["patches"],
+            }))
+            docs = render_directory(overlay)
+    else:
+        docs = kustomize(source["path"])
+    return {doc["metadata"]["name"]: doc for doc in docs if doc and doc["kind"] == "Application"}
 
 
 def check_private_vars(values, account, cluster):
@@ -308,7 +335,7 @@ def inspect(selected, env, config_path, personal=False):
             "Expected a GitHub repository URL in the AWS root")
     if endpoint_mode == "https":
         require(urlsplit(target["url"]).hostname == values["demo_api_hostname"], "Terraform hostname differs from delivery URL")
-    children = {d["metadata"]["name"]: d for d in kustomize(src["path"]) if d and d["kind"] == "Application"}
+    children = cluster_children(root_app, selected.stage, cluster)
     require(target["application"] in children, "Runtime target Application is absent from the overlay")
     if mode == "none":
         helm = children[target["application"]]["spec"]["source"]["helm"]
@@ -319,8 +346,8 @@ def inspect(selected, env, config_path, personal=False):
                 "Database-free GitOps profile contains database dependencies")
     check_network_policies(children, name, values, database_mode=mode)
     alb = children["aws-load-balancer-controller"]["spec"]["source"]["helm"]["valuesObject"]
-    require((alb["clusterName"], alb["region"], alb["vpcId"]) == (cluster, report["region"], "__VPC_ID__"),
-            "Load balancer controller wiring differs from the bootstrap contract")
+    for key, expected in (("clusterName", cluster), ("region", report["region"]), ("vpcId", "__VPC_ID__")):
+        require(alb.get(key) == expected, f"ALB controller {key}: expected {expected}, got {alb.get(key)}")
     require("RespectIgnoreDifferences=true" in spec["syncPolicy"]["syncOptions"] and any(
         item.get("kind") == "Application" and item.get("name") == "aws-load-balancer-controller"
         and "/spec/source/helm/valuesObject/vpcId" in item.get("jsonPointers", []) for item in spec["ignoreDifferences"]),

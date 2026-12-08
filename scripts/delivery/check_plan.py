@@ -30,6 +30,7 @@ def record(outputs, env):
         "producer": {"run_id": env["GITHUB_RUN_ID"], "run_attempt": env["GITHUB_RUN_ATTEMPT"],
                      "job": "quality-gates"},
         "routed_checks": {key: flag(outputs, key) for key in ("tests", "iac", "platform", "render")},
+        "additional_tasks": json.loads(outputs["additional_tasks"]),
         "render_environments": json.loads(outputs["environments"]),
         "push_runtime_targets": runtime if event == "push" and on_main else [],
         "propose_test_on_verified_dev": event == "push" and on_main and flag(outputs, "dev_release_changed"),

@@ -16,7 +16,7 @@ SPEC.loader.exec_module(ci)
 def results():
     value = {name: {"result": "success"} for name in ("route", "repository", "unit")}
     value.update({name: {"result": "skipped"} for name in ("application", "render", "platform", "iac", "promotion")})
-    value["route"]["outputs"] = {"tests": "false", "render": "false", "platform": "false", "iac": "false", "environments": "[]"}
+    value["route"]["outputs"] = {"additional_tasks": "[]", "tests": "false", "render": "false", "platform": "false", "iac": "false", "environments": "[]"}
     return value
 
 
@@ -32,6 +32,14 @@ class AggregateTests(unittest.TestCase):
             with self.subTest(job=job), self.assertRaises(ValueError): ci.validate(value, "push")
             value[job]["result"] = "success"
             ci.validate(value, "push")
+
+    def test_selected_additional_app_requires_success(self):
+        value = results()
+        value["route"]["outputs"]["additional_tasks"] = '[{"app":"echo-api"}]'
+        with self.assertRaises(ValueError):
+            ci.validate(value, "push")
+        value["additional-apps"] = {"result": "success"}
+        ci.validate(value, "push")
 
     def test_pr_always_requires_promotion_policy_check(self):
         value = results()

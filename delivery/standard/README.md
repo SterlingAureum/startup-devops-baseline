@@ -20,6 +20,35 @@ Ordinary documentation and `archive/` changes do not rebuild the app or replay
 historical validators. Repository syntax/entrypoint checks, tests and secret
 scanning still run. Archives are included in secret scanning.
 
+### Additional Kustomize applications
+
+Register independent Deployment-based applications in `additional_apps` in
+`delivery/standard/config.json`. For a fork with `apps/echo-api`, use:
+
+```json
+"additional_apps": {
+  "echo-api": {
+    "source_check": ["docker", "build", "."],
+    "deployments": {"aws-dev": "deploy"}
+  }
+}
+```
+
+Each key names an app under `apps/`. The source command runs from that directory
+on changes outside its deployment folders. Choose a test target or a script
+when the app has business tests. Each environment maps to a self-contained
+Kustomize directory relative to the app. Include the target namespace in
+the rendered workload. An omitted namespace uses the startup-apps policy
+for this offline check. Shared Kustomize bases should live within the
+registered directory or in shared CI paths that select all checks.
+
+A deployment change renders the affected targets, checks container image
+digests and compares explicit requests with the repository's startup-apps
+Container minima. Changes to the LimitRange recheck registered deployments.
+The full/manual route also checks every registered app. These checks require
+no cluster or registry write access. The app owner controls image publication.
+A mixed PR combines these checks with the existing delivery gates.
+
 Operator configuration, lifecycle scripts, example helpers and ops tests use
 the mandatory repository and unit jobs. The unit job runs offline preflight
 for each entry in the example inventory. Mixed diffs also run the checks

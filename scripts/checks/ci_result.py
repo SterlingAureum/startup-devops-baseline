@@ -16,6 +16,11 @@ def validate(results, event):
             raise ValueError("Missing or invalid routing output: " + output)
         if outputs[output] == "true":
             applicable.add(job)
+    tasks = json.loads(outputs["additional_tasks"])
+    if not isinstance(tasks, list):
+        raise ValueError("Invalid additional application route")
+    if tasks:
+        applicable.add("additional-apps")
     if outputs["render"] == "true":
         environments = json.loads(outputs.get("environments", "null"))
         catalog = Path(__file__).resolve().parents[2] / "delivery/standard/config.json"

@@ -50,7 +50,7 @@ class WorkflowCheckoutTests(unittest.TestCase):
         # GitHub: no scripts before checkout, then materialize the required file.
         results = {name: {"result": "success"} for name in ("route", "repository", "unit")}
         results.update({name: {"result": "skipped"} for name in ("application", "render", "platform", "iac", "promotion")})
-        results["route"]["outputs"] = {"tests": "false", "render": "false", "platform": "false", "iac": "false", "environments": "[]"}
+        results["route"]["outputs"] = {"additional_tasks": "[]", "tests": "false", "render": "false", "platform": "false", "iac": "false", "environments": "[]"}
         environment = {**os.environ, "RESULTS": json.dumps(results), "GITHUB_EVENT_NAME": "push"}
         with tempfile.TemporaryDirectory() as directory:
             command = ["python3", "scripts/checks/ci_result.py"]

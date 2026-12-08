@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 import ops_log
 from aws_deploy import apply_outputs, lifecycle_lock, operator_cluster
-from aws_preflight import kustomize
+from aws_preflight import cluster_children, cluster_name, deployment_inputs, local_file, kustomize
 from configuration import (ROOT, OpsError, delivery_target, endpoint_manifest, environment, load_yaml,
                            personal_inventory, require, standard_aws_target)
 
@@ -46,9 +46,17 @@ def deploy_outputs(config, name, stream, adopt=None):
         require(git["repository"] == source["repoURL"] and git["root_application"] == root["metadata"]["name"]
                 and git.get("revision") in (None, source["targetRevision"]) and not git.get("parameters"),
                 "Inventory GitOps settings differ from the selected AWS root")
-    apps = {doc["metadata"]["name"]: doc for doc in kustomize(source["path"]) if doc and doc["kind"] == "Application"}
-    alb = apps["aws-load-balancer-controller"]["spec"]["source"]["helm"]["valuesObject"]
     aws = env["aws"]
+    variables = local_file(env["terraform"]["variables_file"], config.expanduser().resolve().parent)
+    if variables.is_file():
+        expected = cluster_name(deployment_inputs(target.terraform_root, variables), target.stage, aws["region"])
+        require(out["eks_cluster_name"] == expected, "Terraform outputs differ from the selected overlay cluster")
+        apps = cluster_children(root, target.stage, expected)
+    else:
+        # Standalone deployment with only outputs and the stock inventory.
+        apps = {doc["metadata"]["name"]: doc for doc in kustomize(source["path"])
+                if doc and doc["kind"] == "Application"}
+    alb = apps["aws-load-balancer-controller"]["spec"]["source"]["helm"]["valuesObject"]
     require(out["eks_cluster_name"] == alb["clusterName"] and aws["region"] == alb["region"] and
             (endpoint_mode == "alb-http" or out["demo_api_hostname"] ==
              urlsplit(catalog["environments"][target.delivery_environment]["url"]).hostname),

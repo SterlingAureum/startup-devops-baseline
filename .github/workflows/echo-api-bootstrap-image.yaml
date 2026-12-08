@@ -1,0 +1,30 @@
+name: Build echo-api rehearsal image
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@371161bbe7024a29a25c5e19bfcbc0804fe9ad2c
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build image and report immutable reference
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/echo-api"
+          docker buildx build --platform linux/amd64 --push \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --metadata-file "$RUNNER_TEMP/echo-build.json" \
+            -t "$image:sha-$GITHUB_SHA" apps/echo-api
+          digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$RUNNER_TEMP/echo-build.json")
+          echo "\`$image@$digest\`" >> "$GITHUB_STEP_SUMMARY"

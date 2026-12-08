@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: echo-api-aws-dev
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/SterlingAureumT1/baseline-personal-demo.git
+    targetRevision: main
+    path: apps/echo-api/deploy
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: startup-apps
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

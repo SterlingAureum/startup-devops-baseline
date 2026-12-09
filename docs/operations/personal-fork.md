@@ -34,6 +34,49 @@ the previously published image digest retain
 their original provenance. Repeating the helper on the same checkout lists zero
 changes. It only edits the local checkout.
 
+## Require the delivery check on main
+
+As the fork owner, open Settings > Rules > Rulesets. Choose New ruleset >
+Import a ruleset and select the [personal main ruleset](../../delivery/examples/personal-main-ruleset.json)
+from your checkout. If the fork already has this ruleset, edit it in place.
+Select Active, target the default branch (main), and leave the bypass list empty.
+
+Require a pull request with zero required approvals and leave "Require review
+from Code Owners" unchecked for a single maintainer. Require the GitHub Actions
+check `delivery quality-gates` and save. This one check covers all registered
+apps. On a PR into the fork's main, verify that a failed gate blocks merging.
+Fix the failure on the same PR and confirm you can merge once checks pass.
+
+### Refresh the template after changing the ruleset
+
+Maintainers can export the reviewed rule from the rehearsal fork. From the
+upstream checkout, set the source fork in the current shell and list its rules:
+
+```bash
+fork=OWNER/FORK
+gh api "repos/$fork/rulesets?includes_parents=false" \
+  --jq '.[] | [.id, .name, .enforcement] | @tsv'
+```
+
+Use the listed ID in the same shell. This exports an empty bypass list for the
+personal template. Review the default branch target, zero approvals, code-owner
+setting and required check before committing the file.
+
+```bash
+read -rp 'Ruleset ID: ' ruleset_id
+(
+  set -eo pipefail
+  tmp=$(mktemp delivery/examples/.ruleset.XXXXXX)
+  trap 'rm -f "$tmp"' EXIT
+  gh api "repos/$fork/rulesets/$ruleset_id" \
+    --jq '{name, target, enforcement, conditions, rules, bypass_actors: []}' |
+    jq -e 'select(any(.rules[]; .type == "pull_request" and
+      .parameters.required_approving_review_count == 0 and
+      .parameters.require_code_owner_review == false))' > "$tmp"
+  mv "$tmp" delivery/examples/personal-main-ruleset.json
+)
+```
+
 ## Create and access aws-dev
 
 ```bash

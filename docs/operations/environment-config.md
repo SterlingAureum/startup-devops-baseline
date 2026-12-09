@@ -62,6 +62,56 @@ python3 scripts/ops/cli.py show --env aws-dev | jq '.configuration.argocd'
    `delivery_environment` and `gitops_root` before running `preflight`.
    These inventory edits do not migrate Terraform state.
 
+## Verify the personal AWS target before deployment
+
+Run these checks from the checkout that the operator uses, including fork
+personalization. Use a project Python environment with the preflight
+dependencies installed. Step 1 reads local declarations.
+
+```bash
+.venv/bin/python scripts/ops/cli.py show --env aws-dev |
+  jq '{environment, delivery_environment, stage, cluster, region: .configuration.aws.region,
+       expected_account: .configuration.aws.expected_account_id, terraform_root: .configuration.terraform.root,
+       backend: .configuration.terraform.backend.type, paths, gitops_root, gitops_root_note,
+       root_source, standard_application, standard_release_file}'
+```
+
+Compare the repository and revision with the intended fork and branch.
+`root_source` comes from the selected root Application in this checkout.
+`standard_release_file` is the standard application's release path from the
+delivery catalog. An additional application's digest PR uses its own
+`publish.environment`, deployment directory and manifest. For the echo-api
+rehearsal inspect `apps/echo-api/delivery.json` in the fork. GitHub Actions
+uses checked-in declarations. An inventory alias is private to the operator.
+
+With personal dev tfvars selecting `alb-http` and database mode `none`,
+expect the dev-alb-http root. With missing tfvars the cluster is null and
+the existing root note describes the fallback profile. For S3 the paths
+identify the tfbackend file. Compare its bucket and key to confirm the
+state destination; two filenames can refer to the same object.
+
+Step 2 checks the actual personal files. The report identifies the physical
+cluster and delivery environment. Live checks remain pending.
+
+```bash
+.venv/bin/python scripts/ops/cli.py preflight --env aws-dev --check-inputs
+```
+
+Step 3 exercises the boundaries with temporary test inputs:
+
+```bash
+.venv/bin/python -m unittest -v \
+  tests.ops.test_aws_preflight.AwsPreflightTests.test_inventory_aliases_preserve_physical_targets \
+  tests.ops.test_aws_preflight.AwsPreflightTests.test_delivery_key_is_explicit_and_validated_before_tools \
+  tests.ops.test_aws_preflight.AwsPreflightTests.test_show_independent_dev_clusters_can_track_the_same_release
+```
+
+Two inventory names with the same inputs resolve to one physical cluster.
+A dev/test root mismatch stops before deployment. Distinct project names and
+state paths can still select the same GitOps source and release file. A
+merged digest update then targets both clusters if both reconcile that
+source. Independent rollout timing requires separate release declarations.
+
 The root manifest path is relative to the fetched Git repository, not to the
 inventory file. The first version's Helm placeholders `${repository}` and
 `${revision}` expand to the selected URL and resolved commit. Other parameter

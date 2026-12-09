@@ -16,7 +16,7 @@ import yaml
 import ops_log
 
 from configuration import (EXAMPLE_CONFIG, ROOT, OpsError, cli_hint, delivery_target, environment, init_inventory,
-                           init_private_bytes, init_private_file, personal_inventory, require, standard_aws_target,
+                           https_url, init_private_bytes, init_private_file, load_yaml, personal_inventory, require, standard_aws_target,
                            validate_environment)
 from connections import aws_private_path, kubectl_hint, private_path
 import local
@@ -227,12 +227,12 @@ def kind_preflight(args, selection):
     print(json.dumps(report, indent=2))
 
 
-def show_paths(args, env):
+def show_details(args, env, root_manifest):
     inventory = args.config.expanduser().resolve()
     paths = {"inventory": str(inventory)}
     if env["driver"] == "kind":
         paths["kubeconfig"] = str(private_path(args.cluster))
-        return paths
+        return {"paths": paths, "cluster": args.cluster}
     from aws_preflight import cluster_name, deployment_inputs
     from aws_state import backend_path, lifecycle_directory
     tf = env["terraform"]
@@ -243,16 +243,28 @@ def show_paths(args, env):
     key = "state_file" if backend["type"] == "local" else "backend_config_file"
     paths[key] = str(backend_path(backend, inventory.parent))
     paths["kubeconfig"] = None
-    if args.aws_target and variables and variables.is_file():
-        target = args.aws_target
+    details = {"paths": paths, "cluster": None}
+    target = args.aws_target
+    if target:
+        catalog_entry = target.catalog["environments"][target.delivery_environment]
+        source = load_yaml((ROOT / root_manifest).read_text())["spec"]["source"]
+        https_url(source["repoURL"], "GitOps root source repository")
+        details["stage"] = target.stage
+        details["root_source"] = {
+            "repository": source["repoURL"], "revision": source["targetRevision"], "path": source["path"],
+        }
+        details["standard_application"] = catalog_entry.get("application")
+        details["standard_release_file"] = catalog_entry.get("release")
+    if target and variables and variables.is_file():
         values = deployment_inputs(target.terraform_root, variables)
         aws = env["aws"]
         cluster = cluster_name(values, target.stage, aws["region"])
+        details["cluster"] = cluster
         paths["kubeconfig"] = str(aws_private_path(aws["expected_account_id"], aws["region"], cluster))
         paths["lifecycle_directory"] = str(lifecycle_directory(aws["expected_account_id"], aws["region"], cluster))
     else:
         paths["kubeconfig_note"] = "Requires a standard AWS root and its personal variables_file"
-    return paths
+    return details
 
 
 def main(argv=None, local_only=False):
@@ -408,7 +420,7 @@ def dispatch(args, local_only):
             return 0
         if args.command == "show" or args.dry_run:
             if args.command == "show":
-                selection["paths"] = show_paths(args, env)
+                selection.update(show_details(args, env, selection["gitops_root"]))
             print(json.dumps({**selection, "configuration": env, "command": args.command,
                               "steps": STEPS[args.command], "executed": False}, indent=2))
             return 0

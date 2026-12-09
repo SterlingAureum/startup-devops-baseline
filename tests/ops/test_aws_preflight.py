@@ -124,6 +124,38 @@ class AwsPreflightTests(unittest.TestCase):
                         self.assertEqual(cli.main([command, "--config", str(inventory), "--env", alias]), 0)
                         self.assertEqual(json.loads(output.getvalue()), {**expected, "environment": alias})
                     self.assertEqual(expected["delivery_environment"], canonical)
+                    if command == "show":
+                        self.assertEqual(expected["standard_release_file"], f"apps/demo-api/helm/values/releases/{canonical}.yaml")
+                        self.assertIsNone(expected["cluster"])
+
+    def test_show_independent_dev_clusters_can_track_the_same_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            entries = {}
+            for name in ("team-a", "team-b"):
+                entry = configuration.environment(EXAMPLE_CONFIG, "aws-dev")
+                entry["terraform"]["variables_file"] = f"{name}.tfvars.json"
+                entry["terraform"]["backend"] = {"type": "local", "path": f"{name}.tfstate"}
+                (directory / f"{name}.tfvars.json").write_text(json.dumps({
+                    "project_name": name, "demo_endpoint_mode": "alb-http",
+                }))
+                entries[name] = entry
+            inventory = directory / "inventory.yaml"
+            inventory.write_text(yaml.safe_dump({"schema_version": 2, "environments": entries}))
+            reports = []
+            for name in entries:
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(cli.main(["show", "--config", str(inventory), "--env", name]), 0)
+                report = json.loads(output.getvalue())
+                self.assertEqual(report["cluster"], f"{name}-dev")
+                self.assertEqual(report["stage"], "dev")
+                self.assertEqual(report["paths"]["state_file"], str(directory / f"{name}.tfstate"))
+                self.assertEqual(report["root_source"]["path"], "clusters/aws/profiles/dev-alb-http")
+                self.assertEqual(report["standard_application"], "demo-api-aws-dev")
+                self.assertEqual(report["standard_release_file"], "apps/demo-api/helm/values/releases/aws-dev.yaml")
+                reports.append(report)
+            self.assertEqual(reports[0]["root_source"], reports[1]["root_source"])
+            self.assertNotEqual(reports[0]["paths"]["kubeconfig"], reports[1]["paths"]["kubeconfig"])
 
     def test_show_aws_paths_use_personal_inputs_and_physical_identity(self):
         with tempfile.TemporaryDirectory() as tmp:

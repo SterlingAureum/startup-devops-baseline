@@ -110,6 +110,20 @@ jobs:
         run: |
           python3 -m pip install PyYAML==6.0.3
           python3 scripts/delivery/flow.py test-app
+      - name: Build the PR runtime image
+        if: github.event_name == 'pull_request' && needs.route.outputs.application == 'true'
+        run: docker build --platform linux/amd64 --target runtime --tag delivery-pr-runtime:check apps/demo-api
+      - name: Scan the PR runtime image
+        if: github.event_name == 'pull_request' && needs.route.outputs.application == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: delivery-pr-runtime:check
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+          version: v0.74.0
 
   additional-apps:
     needs: route
@@ -128,10 +142,23 @@ jobs:
         env:
           APP: ${{ matrix.app }}
           ENVIRONMENT: ${{ matrix.environment }}
+          SCAN_IMAGE: ${{ github.event_name == 'pull_request' && matrix.scan_image == true }}
         run: |
           args=(--app "$APP")
           if [[ -n "$ENVIRONMENT" ]]; then args+=(--environment "$ENVIRONMENT"); fi
+          if [[ "$SCAN_IMAGE" == true ]]; then args+=(--image-tag delivery-pr-runtime:check); fi
           python3 scripts/delivery/flow.py check-additional-app "${args[@]}"
+      - name: Scan the PR runtime image
+        if: github.event_name == 'pull_request' && matrix.scan_image == true
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: delivery-pr-runtime:check
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+          version: v0.74.0
 
   render:
     needs: route

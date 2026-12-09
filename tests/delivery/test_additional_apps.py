@@ -45,6 +45,34 @@ class AdditionalAppTests(unittest.TestCase):
         self.assertTrue(all("environment" in task for task in tasks))
         self.assertTrue(self.route(["apps/unregistered/Dockerfile"])["iac"])
 
+    def test_scan_only_direct_source_changes_for_container_apps(self):
+        for name in ("echo-api", "other"):
+            (self.root / "apps" / name / "Dockerfile").touch()
+
+        def scans(paths):
+            return {row["app"] for row in self.route(paths)["additional_tasks"] if row.get("scan_image")}
+
+        self.assertEqual(scans(["apps/echo-api/src/main.py", "apps/other/Dockerfile"]), {"echo-api", "other"})
+        self.assertEqual(scans(["apps/echo-api/deploy/workload.yaml", "apps/other/.dockerignore"]), {"other"})
+        for path in ("docs/guide.md", "scripts/delivery/flow.py", "apps/echo-api/deploy/workload.yaml"):
+            self.assertEqual(scans([path]), set())
+
+    def test_default_build_reused_and_custom_hook_preserved(self):
+        app = "echo-api"
+        directory = self.root / "apps" / app
+        build = ["docker", "build", "--platform", "linux/amd64", "--tag", "pr-image", "."]
+        with patch.object(common, "ROOT", self.root), patch.object(additional_apps, "run") as run:
+            additional_apps.check(self.cfg, app, image_tag="pr-image")
+            run.assert_called_once_with(build, cwd=directory)
+            run.reset_mock()
+            hook = ["bash", "ci/check.sh"]
+            self.cfg["additional_apps"][app]["source_check"] = hook
+            additional_apps.check(self.cfg, app, image_tag="pr-image")
+            self.assertEqual([call.args[0] for call in run.call_args_list], [hook, build])
+            run.reset_mock()
+            additional_apps.check(self.cfg, app)
+            run.assert_called_once_with(hook, cwd=directory)
+
     def test_deployment_minimum_and_image_reference(self):
         container = {"name": "echo-api", "image": "test/echo@sha256:" + "1" * 64,
                      "resources": {"requests": {"memory": "24Mi"}}}

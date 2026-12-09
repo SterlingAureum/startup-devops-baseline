@@ -332,7 +332,9 @@ def main():
     sub.add_parser("platform")
     extra = sub.add_parser("check-additional-app")
     extra.add_argument("--app", required=True)
-    extra.add_argument("--environment")
+    mode = extra.add_mutually_exclusive_group()
+    mode.add_argument("--environment")
+    mode.add_argument("--image-tag", help="Build and tag the final source image for a local scan")
     sub.add_parser("test-app")
     pr = sub.add_parser("pr")
     pr.add_argument("--target", required=True)
@@ -381,7 +383,7 @@ def main():
         elif args.command == "platform":
             platform_check()
         elif args.command == "check-additional-app":
-            additional_apps.check(cfg, args.app, args.environment)
+            additional_apps.check(cfg, args.app, args.environment, args.image_tag)
         elif args.command == "test-app":
             command = cfg["application"]["test_command"]
             if command:

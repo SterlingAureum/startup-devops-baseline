@@ -41,7 +41,7 @@ class DescriptorTests(unittest.TestCase):
                                "infra/terraform/main.tf"], cfg)
         self.assertTrue(route["iac"])
         self.assertEqual(route["publish_apps"], ["echo"])
-        self.assertEqual(route["additional_tasks"], [{"app": "echo", "environment": "aws-dev"}, {"app": "echo"},
+        self.assertEqual(route["additional_tasks"], [{"app": "echo", "environment": "aws-dev"}, {"app": "echo", "scan_image": True},
                                                      {"app": "other", "environment": "aws-dev"}])
         for paths in (["apps/echo/deploy/workload.yaml"], ["scripts/delivery/flow.py"], []):
             self.assertEqual(flow.classify(paths, cfg)["publish_apps"], [])

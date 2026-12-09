@@ -12,6 +12,7 @@ import tempfile
 import yaml
 
 import additional_apps
+from app_release import merge_policy
 from common import (COMMIT, DIGEST, IDENTITY_FIELDS, ROOT, Rejected, UniqueLoader, config, emit_output,
                     fingerprint, git, identity, load_yaml, promotion_chain, promotion_source, release, repo_path, run)
 from gitops import render_environment
@@ -19,7 +20,7 @@ from image_receipt import require_published
 from verification import require_pass, verified_report
 
 
-def classify(paths, cfg, full_checks=False):
+def classify(paths, cfg, full_checks=False, publish_app=None):
     def affected(group):
         return any(any(path.startswith(prefix) if prefix.endswith(("/", "-")) else path == prefix
                        for prefix in cfg["paths"][group]) for path in paths)
@@ -55,7 +56,16 @@ def classify(paths, cfg, full_checks=False):
             runtime.append(name)
     if app or shared:
         selected.update(cfg["environments"])
-    return {"additional_tasks": additional_apps.tasks(paths, cfg, roots, shared),
+    tasks = additional_apps.tasks(paths, cfg, roots, shared)
+    # A shared change can require every check without requesting any releases.
+    direct = additional_apps.tasks(paths, cfg, roots, False)
+    publishable = {name for name, entry in cfg.get("additional_apps", {}).items() if "publish" in entry}
+    releases = sorted(row["app"] for row in direct if "environment" not in row and row["app"] in publishable)
+    if publish_app:
+        if not full_checks or publish_app not in publishable:
+            raise Rejected(f"Select a registered, publish-enabled app for manual checks: {publish_app}")
+        releases = [publish_app]
+    return {"additional_tasks": tasks, "publish_apps": releases,
             "application": app, "tests": app or shared, "iac": affected("iac") or shared,
             "platform": platform or shared, "render": bool(selected),
             "environments": sorted(selected), "runtime_targets": sorted(runtime),
@@ -225,7 +235,7 @@ def pending_proposal(repository, target, path, prefix, value, candidate):
                     raise Rejected(f"Review and close stale PR {pr['html_url']} before proposing again: {error}") from error
             else:
                 require_published(repository, previous)
-            return pr["html_url"]
+            return pr["html_url"], git("rev-parse", "FETCH_HEAD")
     return None
 
 
@@ -263,10 +273,12 @@ def create_pr(args, cfg):
     image = value["image"]
     key = hashlib.sha256(f"{app}/{image['repository']}@{image['digest']}".encode()).hexdigest()
     prefix = f"delivery/{args.target}/{key}/"
+    policy = cfg["application"].get("merge_policy", "manual") if candidate is None else "manual"
     existing = pending_proposal(repository, args.target, target, prefix, value, candidate)
     if existing:
         git("restore", "--", target)
-        print(f"Existing promotion PR: {existing}")
+        url, head = existing
+        merge_policy(url, head, policy)
         return
     producer = value.get("promotion", {})
     run_id = producer.get("verificationRunId", os.environ["GITHUB_RUN_ID"])
@@ -290,14 +302,14 @@ def create_pr(args, cfg):
     body = (f"Update **{args.target}** to `{value['image']['repository']}@{value['image']['digest']}`.\n\n"
             f"Source: `{value['delivery']['sourceRepository']}@{value['delivery']['sourceCommit']}`.\n\n"
             "Only the target release file changes. Environment parameters remain independent.\n"
-            "Merge after required checks and review; this workflow never merges its own PR.\n")
+            f"Merge policy: {policy}. Required checks and reviews apply.\n")
     with tempfile.NamedTemporaryFile(mode="w", suffix=".md") as stream:
         stream.write(body)
         stream.flush()
         result = run(["gh", "pr", "create", "--repo", os.environ["GITHUB_REPOSITORY"], "--base", "main",
                       "--head", branch, "--title", f"release: promote application to {args.target}",
                       "--body-file", stream.name], cwd=ROOT, capture_output=True)
-    print(result.stdout.strip())
+    merge_policy(result.stdout.strip(), git("rev-parse", "HEAD"), policy)
 
 
 def main():
@@ -306,6 +318,7 @@ def main():
     route = sub.add_parser("classify")
     route.add_argument("--base", required=True)
     route.add_argument("--head", required=True)
+    route.add_argument("--publish-app")
     route.add_argument("--full-checks", action="store_true")
     runtime_route = sub.add_parser("runtime-route")
     inputs = runtime_route.add_mutually_exclusive_group(required=True)
@@ -330,7 +343,7 @@ def main():
     try:
         cfg = config()
         if args.command == "classify":
-            result = classify(changed_paths(args.base, args.head), cfg, args.full_checks)
+            result = classify(changed_paths(args.base, args.head), cfg, args.full_checks, args.publish_app)
             emit_output("application_id", cfg["application"]["release_name"])
             for name, value in result.items():
                 emit_output(name, json.dumps(value, separators=(",", ":")))

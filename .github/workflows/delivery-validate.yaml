@@ -6,6 +6,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      publish_app:
+        description: Optional additional app to publish after successful main checks
+        type: string
+        required: false
       publish_image:
         description: Also request image publication after successful main checks
         type: boolean
@@ -23,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       application: ${{ steps.route.outputs.application }}
+      publish_apps: ${{ steps.route.outputs.publish_apps }}
       additional_tasks: ${{ steps.route.outputs.additional_tasks }}
       application_id: ${{ steps.route.outputs.application_id }}
       tests: ${{ steps.route.outputs.tests }}
@@ -41,6 +46,7 @@ jobs:
       - run: python3 -m pip install PyYAML==6.0.3
       - id: route
         env:
+          PUBLISH_APP: ${{ inputs.publish_app }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           if [[ -z "${BASE}" || "${BASE}" =~ ^0+$ ]]; then
@@ -50,6 +56,7 @@ jobs:
           echo "base=${BASE}" >> "${GITHUB_OUTPUT}"
           flags=()
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch ]]; then flags+=(--full-checks); fi
+          if [[ -n "$PUBLISH_APP" ]]; then flags+=(--publish-app "$PUBLISH_APP"); fi
           python3 scripts/delivery/flow.py classify --base "${BASE}" --head "$(git rev-parse HEAD)" "${flags[@]}"
 
   repository:

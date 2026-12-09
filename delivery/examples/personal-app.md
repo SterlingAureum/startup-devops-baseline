@@ -1,0 +1,136 @@
+# Add and release your app
+
+This walkthrough uses a personal fork, GHCR and the existing aws-dev cluster.
+The app name comes from its directory. The commands assume echo-api, which
+serves HTTP on container port 8080. Run them from the fork root.
+
+## Register checks
+
+1. Put the source and Dockerfile under `apps/echo-api/`. Put the self-contained
+   Kustomize deployment under `apps/echo-api/deploy/`. Include a Deployment
+   and a container named echo-api. Use a pinned image in the initial manifest.
+   If this is a new app with no image yet, use the standard demo's current
+   pinned image to seed the manifest in Git. Keep this new Application out of
+   the active GitOps root until its first digest PR merges. The publisher will
+   replace the seed with your own GHCR image. To print the seed reference, run
+   this in your project's Python environment with PyYAML installed:
+
+   ```bash
+   python3 - <<'PYTHON'
+   import json
+   from pathlib import Path
+   import yaml
+   cfg = json.loads(Path("delivery/standard/config.json").read_text())
+   dev = cfg["environments"][cfg["promotion"]["dev"]]
+   image = yaml.safe_load(Path(dev["release"]).read_text())["image"]
+   print(f"{image['repository']}@{image['digest']}")
+   PYTHON
+   ```
+
+   For an app already running, keep its current image digest.
+2. Copy the descriptor:
+
+   ```bash
+   cp delivery/examples/delivery.json.example apps/echo-api/delivery.json
+   ```
+
+   The example runs `docker build .` from the app directory. Business tests are
+   optional. To run tests and a build, choose
+   `"source_check": ["bash", "ci/check.sh"]`. For example, a Python app with
+   unittest cases under `tests/` can use:
+
+   ```bash
+   # apps/echo-api/ci/check.sh
+   set -eu
+   python3 -m unittest discover -s tests -p 'test_*.py' -v
+   docker build .
+   ```
+
+   To try the supplied echo-api health test, copy it once:
+
+   ```bash
+   mkdir -p apps/echo-api/tests
+   cp delivery/examples/test_echo_health.py.example apps/echo-api/tests/test_health.py
+   (cd apps/echo-api && python3 -m unittest discover -s tests -v)
+   ```
+
+   Changing the health response from `{"status": "ok"}` to another value should
+   fail this check. Restore the response before merging the source PR.
+
+   Keep one descriptor per app. Existing central `additional_apps` entries
+   continue to work. Move the entry into the app file and remove its central
+   entry in the same PR when migrating. A duplicate names both files in CI.
+
+3. Set your Argo CD Application's source to the fork, main, and
+   `apps/echo-api/deploy`. Include the Application in your active environment
+   root when ready to deploy. For a seeded app, do this after the first digest PR merges. The Application selects the deployment
+   destination. The descriptor tells CI what to check and publish.
+
+## Publish to dev
+
+Keep the example's `publish` block for image publication, or omit it for
+checks only. `publish.environment` selects a deployment directory registered
+for the catalog's dev target. Its default source manifest is `workload.yaml`.
+Set `publish.manifest` to another relative YAML filename if needed. The
+selected manifest must directly declare the app's Deployment and container
+and a literal pinned image value. Other containers, YAML comments and Service
+documents are preserved. Use a dedicated deployment directory per published
+environment. Give the cluster read access to the package (public GHCR
+visibility is the simplest personal setup).
+
+Configure the fork's repository secret `DELIVERY_PR_TOKEN` with repository
+Contents and Pull requests write access, as for the standard demo. With no
+publish override the token enables eligible publications. Set the repository
+variable `DELIVERY_PUBLISH_ENABLED=false` to pause them. The shared workflow
+builds linux/amd64 on a hosted runner, scans the built image, pushes it to
+`ghcr.io/<owner>/<repo>/echo-api` and uses its pushed digest. Actions needs
+package write access. AWS credentials are unnecessary.
+
+A main push changing app source or its descriptor requests publication after
+the checks pass. Changes only in deployment folders run manifest checks.
+Shared checks can validate many apps without publishing them. On a manual
+main run select the additional app by name:
+
+```bash
+gh workflow run delivery-validate.yaml --repo OWNER/FORK --ref main -f publish_app=echo-api
+```
+
+The separate boolean `publish_image` requests the standard demo. Leave it
+unset to publish only the named additional app. Each checked app gets its
+own digest PR on `delivery/apps/<app>/<environment>`. The next build updates
+the open proposal for that target. Review this bot-managed branch via the PR.
+Once using the shared workflow, the rehearsal-only echo image workflow can
+be retired in the fork.
+
+## Choose how the digest PR merges
+
+- `manual` (default): inspect the image, source revision and checks in the PR,
+  then merge. Argo CD syncs the updated digest.
+- `auto`: enable **Allow auto-merge** in the repository and require
+  **delivery quality-gates** on main using branch protection or a ruleset.
+  The workflow requests native auto-merge for the generated PR at its expected
+  head SHA. Required reviews still apply. If the settings cannot be verified
+  or GitHub refuses the request, the run summary links the PR for manual review.
+  This policy applies to generated dev digest PRs. Your source PR follows the
+  repository's ordinary merge policy.
+
+## Rehearse both policies
+
+With manual selected, change the app response and merge the source PR.
+Look for the GHCR digest and generated PR in the delivery image run summary
+of the respective jobs. Verify the deployed digest still points to the old
+release before merging the digest PR. After merge, wait for Argo CD to sync,
+compare the Deployment image with the summary, and verify the response:
+
+```bash
+kubectl -n startup-apps get deploy echo-api -o jsonpath='{.spec.template.spec.containers[?(@.name=="echo-api")].image}{"\n"}'
+kubectl -n startup-apps rollout status deployment/echo-api --timeout=5m
+kubectl -n startup-apps port-forward svc/echo-api 18080:80
+# In another terminal:
+curl -fsS http://127.0.0.1:18080/
+```
+
+Repeat with auto selected and a new app revision. Confirm that GitHub waits
+for required checks and Argo CD consumes the new digest. For a negative PR
+test, lower the startup-apps memory request below the LimitRange minimum in
+a separate unmerged PR. The required check should fail and block merging.

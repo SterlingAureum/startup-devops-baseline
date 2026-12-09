@@ -160,4 +160,4 @@ class PlanTests(unittest.TestCase):
                                env=env, check=True)
             plan = json.loads(plan_file.read_text())
             self.assertEqual((plan["base"], plan["head"]), (base, head))
-            self.assertEqual(output.read_text(), "application=true\n")
+            self.assertEqual(output.read_text(), "apps=[]\napplication=true\n")

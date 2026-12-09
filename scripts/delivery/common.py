@@ -51,6 +51,21 @@ def config(path=DEFAULT_CONFIG):
             raise Rejected(f"Invalid AWS runtime target: {name}")
         if name == "aws-prod" and stage not in (None, "prod"):
             raise Rejected("The standard production target requires the prod runtime stage")
+    if value["application"].get("merge_policy", "manual") not in ("manual", "auto"):
+        raise Rejected("application.merge_policy must be manual or auto")
+    entries = value.setdefault("additional_apps", {})
+    if not isinstance(entries, dict):
+        raise Rejected("additional_apps must be an object")
+    for manifest in sorted((ROOT / "apps").glob("*/delivery.json")):
+        name = manifest.parent.name
+        if manifest.resolve() != manifest:
+            raise Rejected(f"Expected a regular app descriptor: {manifest}")
+        if name in entries:
+            raise Rejected(f"{name} is registered in both {path} and {manifest}")
+        try:
+            entries[name] = json.loads(manifest.read_text())
+        except ValueError as error:
+            raise Rejected(f"{manifest}: {error}") from error
     promotion_chain(value)
     return value
 

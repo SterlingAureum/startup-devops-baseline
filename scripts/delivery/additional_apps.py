@@ -18,7 +18,9 @@ def app_roots(cfg):
         root = f"apps/{name}/"
         if root.rstrip("/") == cfg["application"]["directory"].rstrip("/"):
             raise Rejected(f"Duplicate application: {name}")
-        command = entry["source_check"]
+        if not isinstance(entry, dict):
+            raise Rejected(f"{name}: expected an application settings object")
+        command = entry.get("source_check")
         if not isinstance(command, list) or not command or not all(isinstance(v, str) and v for v in command):
             raise Rejected(f"{name}: source_check requires a command and arguments")
         deployments = entry["deployments"]
@@ -32,6 +34,28 @@ def app_roots(cfg):
                 raise Rejected(f"{name}: deployment must be a subdirectory of the app")
             if not directory.is_dir() or path != directory.relative_to(repo_path(root).resolve()).as_posix():
                 raise Rejected(f"{name}: invalid deployment directory {path}")
+        if "publish" in entry:
+            policy = entry["publish"]
+            if not isinstance(policy, dict) or set(policy) - {"environment", "merge_policy", "manifest"}:
+                raise Rejected(f"{name}: invalid publish settings")
+            env = policy.get("environment")
+            if env not in deployments or env != cfg["promotion"]["dev"]:
+                raise Rejected(f"{name}: publish.environment must be the registered dev target")
+            if policy.get("merge_policy", "manual") not in ("auto", "manual"):
+                raise Rejected(f"{name}: merge_policy must be manual or auto")
+            target = repo_path(root + deployments[env])
+            filename = policy.get("manifest", "workload.yaml")
+            if not isinstance(filename, str) or not filename:
+                raise Rejected(f"{name}: expected a release manifest file")
+            manifest = target / filename
+            if not manifest.is_relative_to(target) or filename != manifest.relative_to(target).as_posix():
+                raise Rejected(f"{name}: expected a relative release manifest filename")
+            if manifest.resolve() != manifest or not manifest.is_file():
+                raise Rejected(f"{name}: expected a release manifest in {target}")
+            for other, folder in deployments.items():
+                sibling = repo_path(root + folder)
+                if other != env and (target.is_relative_to(sibling) or sibling.is_relative_to(target)):
+                    raise Rejected(f"{name}: give the publish target its own deployment directory")
         roots[name] = root
     return roots
 
@@ -44,7 +68,7 @@ def tasks(paths, cfg, roots, shared):
         for env, folder in cfg["additional_apps"][name]["deployments"].items():
             matching = {p for p in changes if p.startswith(root + folder + "/")}
             manifest_changes.update(matching)
-            if shared or matching or LIMIT_RANGE in paths:
+            if shared or matching or root + "delivery.json" in changes or LIMIT_RANGE in paths:
                 selected.append({"app": name, "environment": env})
         if shared or changes - manifest_changes:
             selected.append({"app": name})

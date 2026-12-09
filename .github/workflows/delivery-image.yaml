@@ -21,7 +21,8 @@ jobs:
       contents: read
       actions: read
     outputs:
-      publish: ${{ steps.policy.outputs.publish }}
+      publish: ${{ steps.policy.outputs.publish == 'true' && steps.route.outputs.application == 'true' }}
+      apps: ${{ steps.policy.outputs.publish == 'true' && steps.route.outputs.apps || '[]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,7 +39,7 @@ jobs:
       - name: Decide whether to publish the checked revision
         id: policy
         env:
-          REQUESTED: ${{ steps.route.outputs.application }}
+          REQUESTED: ${{ steps.route.outputs.application == 'true' || (steps.route.outputs.apps != '' && steps.route.outputs.apps != '[]') }}
           OVERRIDE: ${{ vars.DELIVERY_PUBLISH_ENABLED }}
           HAS_PR_TOKEN: ${{ secrets.DELIVERY_PR_TOKEN != '' }}
         run: |
@@ -64,6 +65,26 @@ jobs:
           echo "$reason" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$rc" == 1 ]]; then echo "::error::$reason"; fi
           exit "$rc"
+
+  additional:
+    needs: route
+    if: needs.route.outputs.apps != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.route.outputs.apps) }}
+    concurrency:
+      group: personal-publish-${{ matrix.app }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/delivery-additional-image.yaml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      app: ${{ matrix.app }}
+      revision: ${{ github.event.workflow_run.head_sha }}
+    secrets:
+      pr_token: ${{ secrets.DELIVERY_PR_TOKEN }}
 
   publish:
     concurrency:
@@ -195,7 +216,7 @@ jobs:
         with:
           version: v3.18.6
       - run: python3 -m pip install PyYAML==6.0.3
-      - name: Create dev release PR without merging
+      - name: Prepare dev release PR
         env:
           DELIVERY_PR_TOKEN: ${{ secrets.DELIVERY_PR_TOKEN }}
           GH_TOKEN: ${{ secrets.DELIVERY_PR_TOKEN }}

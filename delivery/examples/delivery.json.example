@@ -1,0 +1,5 @@
+{
+  "source_check": ["docker", "build", "."],
+  "deployments": {"aws-dev": "deploy"},
+  "publish": {"environment": "aws-dev", "merge_policy": "manual"}
+}

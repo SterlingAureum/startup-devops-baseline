@@ -34,6 +34,7 @@ def record(outputs, env):
         "render_environments": json.loads(outputs["environments"]),
         "push_runtime_targets": runtime if event == "push" and on_main else [],
         "propose_test_on_verified_dev": event == "push" and on_main and flag(outputs, "dev_release_changed"),
+        "publish_apps": json.loads(outputs["publish_apps"]) if on_main and event in ("push", "workflow_dispatch") else [],
         "publish_image": on_main and (automatic or requested),
     }
 
@@ -64,8 +65,13 @@ def main():
     args = parser.parse_args()
     if args.action == "consume":
         parent = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["workflow_run"]
-        publish = publish_intent(json.loads(args.file.read_text()), parent, os.environ["GITHUB_REPOSITORY"])
+        plan = json.loads(args.file.read_text())
+        publish = publish_intent(plan, parent, os.environ["GITHUB_REPOSITORY"])
+        apps = plan.get("publish_apps", [])
+        if not isinstance(apps, list) or not all(isinstance(n, str) and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", n) for n in apps):
+            raise ValueError("Invalid checked additional application list")
         with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+            print("apps=" + json.dumps(apps, separators=(",", ":")), file=stream)
             print("application=" + json.dumps(publish), file=stream)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
             print(f"Consumed checks plan from run {parent['id']}, attempt {parent['run_attempt']}. "

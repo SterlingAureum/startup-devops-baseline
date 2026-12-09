@@ -1,0 +1,22 @@
+"""Optional business check for apps/echo-api/tests/test_health.py."""
+import json
+from http.server import ThreadingHTTPServer
+from threading import Thread
+import unittest
+from urllib.request import urlopen
+
+from src.server import Handler
+
+
+class HealthTests(unittest.TestCase):
+    def test_health_response(self):
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with urlopen(f"http://127.0.0.1:{server.server_port}/health", timeout=3) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(json.load(response), {"status": "ok"})
+            finally:
+                server.shutdown()
+                thread.join()

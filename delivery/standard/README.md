@@ -22,32 +22,11 @@ scanning still run. Archives are included in secret scanning.
 
 ### Additional Kustomize applications
 
-Register independent Deployment-based applications in `additional_apps` in
-`delivery/standard/config.json`. For a fork with `apps/echo-api`, use:
-
-```json
-"additional_apps": {
-  "echo-api": {
-    "source_check": ["docker", "build", "."],
-    "deployments": {"aws-dev": "deploy"}
-  }
-}
-```
-
-Each key names an app under `apps/`. The source command runs from that directory
-on changes outside its deployment folders. Choose a test target or a script
-when the app has business tests. Each environment maps to a self-contained
-Kustomize directory relative to the app. Include the target namespace in
-the rendered workload. An omitted namespace uses the startup-apps policy
-for this offline check. Shared Kustomize bases should live within the
-registered directory or in shared CI paths that select all checks.
-
-A deployment change renders the affected targets, checks container image
-digests and compares explicit requests with the repository's startup-apps
-Container minima. Changes to the LimitRange recheck registered deployments.
-The full/manual route also checks every registered app. These checks require
-no cluster or registry write access. The app owner controls image publication.
-A mixed PR combines these checks with the existing delivery gates.
+For a personal fork, follow [Add and release your app](../examples/personal-app.md).
+Place `delivery.json` inside each app to select source checks, target manifests
+and optional dev publication. The standard demo can also select
+`application.merge_policy` in this catalog for its generated dev PRs
+(default `manual`). Promotions to other environments retain manual review.
 
 Operator configuration, lifecycle scripts, example helpers and ops tests use
 the mandatory repository and unit jobs. The unit job runs offline preflight
@@ -160,7 +139,7 @@ publication. Runtime and prod default to disabled. Checks run without variables.
 Publication uses GHCR and `DELIVERY_PR_TOKEN` for a bot with narrowly scoped
 Contents/Pull requests write access. A GitHub App integration must refresh its
 installation tokens; a static short-lived installation token is not a durable
-secret. PR creation never approves/merges itself or bypasses main protection.
+secret. Generated PRs use the selected merge policy and repository protection rules.
 
 Runtime jobs use existing labels
 `self-hosted, linux, x64, trusted-runtime, aws-dev` or `aws-test` and matching

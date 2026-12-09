@@ -86,6 +86,14 @@ builds linux/amd64 on a hosted runner, scans the built image, pushes it to
 `ghcr.io/<owner>/<repo>/echo-api` and uses its pushed digest. Actions needs
 package write access. AWS credentials are unnecessary.
 
+On a source PR the checks build and scan the final linux/amd64 image for each
+changed registered app with a Dockerfile or a publish policy. The default
+`docker build .` source check supplies the image directly. Custom source
+checks run before the image build. A fixable HIGH or CRITICAL finding fails
+`delivery quality-gates`. Require this check in the fork's main branch rules
+to block the merge. A deployment-only digest update runs manifest checks.
+Publication scans the image again immediately before pushing it.
+
 A main push changing app source or its descriptor requests publication after
 the checks pass. Changes only in deployment folders run manifest checks.
 Shared checks can validate many apps without publishing them. On a manual

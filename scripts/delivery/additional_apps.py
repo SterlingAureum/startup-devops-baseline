@@ -70,8 +70,14 @@ def tasks(paths, cfg, roots, shared):
             manifest_changes.update(matching)
             if shared or matching or root + "delivery.json" in changes or LIMIT_RANGE in paths:
                 selected.append({"app": name, "environment": env})
-        if shared or changes - manifest_changes:
-            selected.append({"app": name})
+        source_changes = changes - manifest_changes
+        if shared or source_changes:
+            task = {"app": name}
+            if source_changes and (
+                "publish" in cfg["additional_apps"][name] or repo_path(root + "Dockerfile").is_file()
+            ):
+                task["scan_image"] = True
+            selected.append(task)
     return selected
 
 
@@ -113,11 +119,15 @@ def check_deployments(documents, policy):
                             raise Rejected(f"{label}: {key} request {requests[key]} below minimum {minimum[key]}")
 
 
-def check(cfg, name, environment=None):
+def check(cfg, name, environment=None, image_tag=None):
     entry = cfg["additional_apps"][name]
     root = repo_path(app_roots(cfg)[name])
     if environment is None:
-        run(entry["source_check"], cwd=root)
+        command = entry["source_check"]
+        if not image_tag or command != ["docker", "build", "."]:
+            run(command, cwd=root)
+        if image_tag:
+            run(["docker", "build", "--platform", "linux/amd64", "--tag", image_tag, "."], cwd=root)
         return
     folder = root / entry["deployments"][environment]
     rendered = run(["kubectl", "kustomize", str(folder)], capture_output=True).stdout

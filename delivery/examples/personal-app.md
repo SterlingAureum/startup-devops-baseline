@@ -185,12 +185,25 @@ be retired in the fork.
 - `manual` (default): inspect the image, source revision and checks in the PR,
   then merge. Argo CD syncs the updated digest.
 - `auto`: enable **Allow auto-merge** in the repository and require
-  **delivery quality-gates** on main using branch protection or a ruleset.
+  **delivery quality-gates** on main with **Require branches to be up to date
+  before merging**. Use the [personal main ruleset](personal-main-ruleset.json).
+  The workflow falls back to manual review if it cannot verify strict checks.
   The workflow requests native auto-merge for the generated PR at its expected
   head SHA. Required reviews still apply. If the settings cannot be verified
   or GitHub refuses the request, the run summary links the PR for manual review.
   This policy applies to generated dev digest PRs. Your source PR follows the
   repository's ordinary merge policy.
+
+## Rehearse concurrent releases
+
+1. Choose manual merge and merge a source change (v3). Leave its digest PR open.
+2. Merge a second source change (v4). Check that the same PR now points to
+   v4 and the gate runs again. Rerun the older publication. Its summary
+   should report a skipped stale build, with the v4 PR head intact.
+3. Change two registered apps together. Expect separate digest PRs. Merge
+   one, update the other branch against main, and check its gate again.
+4. Merge the current digest and check the deployed image. For a stale build
+   without a successor, request a manual publication from current main.
 
 ## Rehearse both policies
 

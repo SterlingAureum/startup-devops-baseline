@@ -43,8 +43,10 @@ Select Active, target the default branch (main), and leave the bypass list empty
 
 Require a pull request with zero required approvals and leave "Require review
 from Code Owners" unchecked for a single maintainer. Require the GitHub Actions
-check `delivery quality-gates` and save. This one check covers all registered
-apps. On a PR into the fork's main, verify that a failed gate blocks merging.
+check `delivery quality-gates`, select **Require branches to be up to date
+before merging**, and save. Existing forks need this change in GitHub even
+after syncing the template. This check covers all registered apps. When main
+advances, update the PR branch and wait for fresh results. On a PR into the fork's main, verify that a failed gate blocks merging.
 Fix the failure on the same PR and confirm you can merge once checks pass.
 
 ### Refresh the template after changing the ruleset

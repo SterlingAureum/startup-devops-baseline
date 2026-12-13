@@ -114,13 +114,22 @@ class MergePolicyTests(unittest.TestCase):
 
     def test_auto_requires_gate_and_expected_head(self):
         settings = '{"allow_auto_merge":true,"allow_squash_merge":true}'
-        classic = '{"protection":{"required_status_checks":{"contexts":["delivery quality-gates"]}}}'
+        classic = '{"protection":{"required_status_checks":{"strict":true,"contexts":["delivery quality-gates"]}}}'
         rule = [[{"type": "required_status_checks",
-                  "parameters": {"required_status_checks": [{"context": "delivery quality-gates"}]}}]]
+                  "parameters": {"strict_required_status_checks_policy": True, "required_status_checks": [{"context": "delivery quality-gates"}]}}]]
         for responses in ([settings, classic, ""], [settings, "{}", json.dumps(rule), ""]):
             calls, _ = self.run_policy("auto", responses)
             self.assertEqual(calls[-1].args, ("pr", "merge", self.url, "--auto",
                                               "--match-head-commit", self.head, "--squash"))
+
+    def test_loose_gate_requires_manual_review(self):
+        settings = '{"allow_auto_merge":true,"allow_squash_merge":true}'
+        rule = {"strict_required_status_checks_policy": False,
+                "required_status_checks": [{"context": "delivery quality-gates"}]}
+        rules = [[{"type": "required_status_checks", "parameters": rule}]]
+        calls, summary = self.run_policy("auto", [settings, "{}", json.dumps(rules)])
+        self.assertFalse(any(call.args[:2] == ("pr", "merge") for call in calls))
+        self.assertIn("up-to-date", summary[-1].args[0])
 
     def test_unavailable_auto_leaves_pr_for_review(self):
         for responses in (['{}'], ['{"allow_auto_merge":true}', '{}', '[[]]'],

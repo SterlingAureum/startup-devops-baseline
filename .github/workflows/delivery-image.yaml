@@ -75,7 +75,7 @@ jobs:
         app: ${{ fromJSON(needs.route.outputs.apps) }}
     concurrency:
       group: personal-publish-${{ matrix.app }}
-      cancel-in-progress: false
+      queue: max
     uses: ./.github/workflows/delivery-additional-image.yaml
     permissions:
       contents: read
@@ -89,7 +89,7 @@ jobs:
   publish:
     concurrency:
       group: delivery-image-${{ github.event.workflow_run.head_sha }}
-      cancel-in-progress: false
+      queue: max
     needs: route
     if: needs.route.outputs.publish == 'true'
     runs-on: ubuntu-latest
@@ -202,7 +202,7 @@ jobs:
       actions: read
     concurrency:
       group: delivery-proposal-${{ needs.publish.outputs.dev_target }}
-      cancel-in-progress: false
+      queue: max
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -66,6 +66,54 @@ serves HTTP on container port 8080. Run them from the fork root.
    root when ready to deploy. For a seeded app, do this after the first digest PR merges. The Application selects the deployment
    destination. The descriptor tells CI what to check and publish.
 
+## Check where the application will run
+
+From the repository root, use Python with PyYAML, Helm and kubectl. This
+reads the checked-out tree and renders the GitOps roots offline.
+
+```bash
+python3 scripts/delivery/flow.py bindings
+```
+
+- `standard` lists the standard release file and profiles for each target.
+- `registrations` shows each additional deployment directory, its publish
+  manifest and all consuming profiles. An empty `consumers` list is valid
+  while preparing the first image or running checks only.
+- `bindings` shows each rendered child, destination, source revision and
+  rendered images. The local CLI pins the chosen commit during deployment.
+  A local and an AWS child can share one folder. A change reaches each
+  cluster when it reconciles a revision containing that change.
+- On pull requests CI compares the proposed tree with the base. Review
+  `removed` before merging, especially when Argo CD pruning is enabled.
+  To compare locally, add `--base-dir /path/to/base-checkout`.
+
+Use a plain single-source Kustomize Application in the root's repository
+and revision. Match the app directory name or append the delivery target,
+for example `echo-api-aws-dev`. Custom child names are discovered by source
+path. When a target has its own registered folder the child must use it.
+A target without a folder can consume an existing registered folder.
+In each root only one child can bind the app. The destination defaults
+to the standard app namespace. Set `namespace` in the descriptor if needed.
+
+After attachment, optionally add `required_profiles` to `delivery.json`
+to require the app in specific profiles. Use exact root source paths
+from the report. The example requires only the personal HTTP profile.
+
+```json
+{
+  "source_check": ["docker", "build", "."],
+  "deployments": {"aws-dev": "deploy"},
+  "publish": {"environment": "aws-dev", "merge_policy": "manual"},
+  "required_profiles": ["clusters/aws/profiles/dev-alb-http"]
+}
+```
+
+Remove a required path deliberately when retiring the binding. A missing
+required child, an unknown required profile or an invalid binding fails
+the existing quality gate. AWS preflight shows `additional_bindings`
+for its selected profile. Local preflight with `--check-inputs` verifies
+the fetched revision.
+
 ## Publish to dev
 
 Keep the example's `publish` block for image publication, or omit it for

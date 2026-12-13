@@ -20,6 +20,11 @@ def app_roots(cfg):
             raise Rejected(f"Duplicate application: {name}")
         if not isinstance(entry, dict):
             raise Rejected(f"{name}: expected an application settings object")
+        profiles = entry.get("required_profiles", [])
+        if not isinstance(profiles, list) or any(not isinstance(p, str) or not p for p in profiles):
+            raise Rejected(f"{name}: required_profiles must list GitOps root source paths")
+        if "namespace" in entry and (not isinstance(entry["namespace"], str) or not entry["namespace"]):
+            raise Rejected(f"{name}: expected a deployment namespace")
         command = entry.get("source_check")
         if not isinstance(command, list) or not command or not all(isinstance(v, str) and v for v in command):
             raise Rejected(f"{name}: source_check requires a command and arguments")
@@ -130,5 +135,11 @@ def check(cfg, name, environment=None, image_tag=None):
             run(["docker", "build", "--platform", "linux/amd64", "--tag", image_tag, "."], cwd=root)
         return
     folder = root / entry["deployments"][environment]
+    render_deployment(folder)
+
+
+def render_deployment(folder):
     rendered = run(["kubectl", "kustomize", str(folder)], capture_output=True).stdout
-    check_deployments(yaml.load_all(rendered, Loader=UniqueLoader), load_yaml(repo_path(LIMIT_RANGE)))
+    documents = [doc for doc in yaml.load_all(rendered, Loader=UniqueLoader) if doc]
+    check_deployments(documents, load_yaml(repo_path(LIMIT_RANGE)))
+    return documents

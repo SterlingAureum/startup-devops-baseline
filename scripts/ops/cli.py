@@ -15,7 +15,7 @@ import yaml
 
 import ops_log
 
-from configuration import (EXAMPLE_CONFIG, ROOT, OpsError, cli_hint, delivery_target, environment, init_inventory,
+from configuration import (EXAMPLE_CONFIG, ROOT, OpsError, cli_hint, delivery_bindings, delivery_target, environment, init_inventory,
                            https_url, init_private_bytes, init_private_file, load_yaml, personal_inventory, require, standard_aws_target,
                            validate_environment)
 from connections import aws_private_path, kubectl_hint, private_path
@@ -145,6 +145,7 @@ def configure(args, local_only=False):
     args.node_image = env["kind"]["node_image"]
     args.http_port = env["kind"]["http_port"]
     args.https_port = env["kind"]["https_port"]
+    args.delivery_environment = env["delivery_environment"]
     args.repo_url = env["gitops"]["repository"]
     args.revision = env["gitops"].get("revision")
     args.root_application = env["gitops"]["root_application"]
@@ -197,6 +198,7 @@ def tools_for(command):
 
 def children_for(root, directory, args, commit):
     children = local.render_children(root, directory)
+    delivery_bindings(directory, args.delivery_environment, root, children)
     for child in children:
         source = child["spec"]["source"]
         if source.get("repoURL") == args.repo_url:

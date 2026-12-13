@@ -9,6 +9,7 @@ import zipfile
 
 import yaml
 
+from app_release import check_proposal, stale_build
 from common import IDENTITY_FIELDS, UniqueLoader, git, Rejected, config, promotion_source, identity, release, repo_path
 from image_receipt import require_published
 from flow import changed_paths, require_current_source
@@ -52,10 +53,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
+    parser.add_argument("--proposal-branch", default="")
     args = parser.parse_args()
     try:
         cfg = config()
         paths = changed_paths(args.base, args.head)
+        check_proposal(cfg, args.proposal_branch, args.base, args.head, paths)
         catalog_path = "delivery/standard/config.json"
         if catalog_path in paths:
             base_catalog = json.loads(git("show", f"{args.base}:{catalog_path}"))
@@ -74,7 +77,7 @@ def main():
             source = promotion_source(cfg, target)
             if source is None:
                 require_published(os.environ["GITHUB_REPOSITORY"], value)
-                if git("diff", "--name-only", value["delivery"]["sourceCommit"], args.base, "--", *cfg["paths"]["application"]):
+                if stale_build(cfg, cfg["application"]["release_name"], value["delivery"]["sourceCommit"], args.base):
                     raise Rejected("Application source changed since publication; publish the current application")
                 continue
             if target == cfg["promotion"].get("prod") and os.getenv("DELIVERY_PROD_ENABLED") != "true":

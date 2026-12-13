@@ -13,11 +13,10 @@ import yaml
 
 import additional_apps
 from binding_report import report_bindings
-from app_release import merge_policy
+from app_release import merge_policy, propose_dev, stale_build, summary
 from common import (COMMIT, DIGEST, IDENTITY_FIELDS, ROOT, Rejected, UniqueLoader, config, emit_output,
                     fingerprint, git, identity, load_yaml, promotion_chain, promotion_source, release, repo_path, run)
 from gitops import render_environment
-from image_receipt import require_published
 from verification import require_pass, verified_report
 
 
@@ -219,23 +218,20 @@ def pending_proposal(repository, target, path, prefix, value, candidate):
                 raise Rejected(f"Review conflicting source identity in existing PR: {pr['html_url']}")
             if git("diff", "--name-only", "origin/main...FETCH_HEAD").splitlines() != [path]:
                 raise Rejected(f"Existing candidate PR has other changes: {pr['html_url']}")
-            if candidate:
-                if identity(previous) != candidate["release"]:
-                    raise Rejected(f"Existing candidate identity changed: {pr['html_url']}")
-                proof = previous.get("promotion", {})
-                try:
-                    source = candidate["environment"]
-                    report = verified_report(repository, str(proof["verificationRunId"]),
-                                             str(proof["verificationRunAttempt"]), source)
-                    require_pass(report, candidate["application_id"], source)
-                    if (proof.get("sourceEnvironment") != source or report["release"] != candidate["release"]
-                            or report["inputs_sha256"] != candidate["inputs_sha256"]
-                            or report["release_sha256"] != candidate["release_sha256"]):
-                        raise Rejected("Source inputs changed")
-                except (Rejected, KeyError) as error:
-                    raise Rejected(f"Review and close stale PR {pr['html_url']} before proposing again: {error}") from error
-            else:
-                require_published(repository, previous)
+            if identity(previous) != candidate["release"]:
+                raise Rejected(f"Existing candidate identity changed: {pr['html_url']}")
+            proof = previous.get("promotion", {})
+            try:
+                source = candidate["environment"]
+                report = verified_report(repository, str(proof["verificationRunId"]),
+                                         str(proof["verificationRunAttempt"]), source)
+                require_pass(report, candidate["application_id"], source)
+                if (proof.get("sourceEnvironment") != source or report["release"] != candidate["release"]
+                        or report["inputs_sha256"] != candidate["inputs_sha256"]
+                        or report["release_sha256"] != candidate["release_sha256"]):
+                    raise Rejected("Source inputs changed")
+            except (Rejected, KeyError) as error:
+                raise Rejected(f"Review and close stale PR {pr['html_url']} before proposing again: {error}") from error
             return pr["html_url"], git("rev-parse", "FETCH_HEAD")
     return None
 
@@ -257,10 +253,10 @@ def create_pr(args, cfg):
     if candidate is None:
         if args.target != cfg["promotion"]["dev"] or not args.commit:
             raise Rejected("Only a built image can enter dev directly")
-        # An old image build must not overwrite a newer source change.
-        source_paths = cfg["paths"]["application"]
-        if git("diff", "--name-only", args.commit, base, "--", *source_paths):
-            raise Rejected("Application changed after this build; use the newer build")
+        app = cfg["application"]["release_name"]
+        if stale_build(cfg, app, args.commit, base):
+            summary(f"Skipped stale {app} build. Its inputs changed on main after {args.commit}.")
+            return
     changed = prepare_release(cfg, args.target, candidate, args.image, args.commit,
                               os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"], checked_revision=base)
     if not changed:
@@ -271,10 +267,13 @@ def create_pr(args, cfg):
     value = release(repo_path(target))
     repository = os.environ["GITHUB_REPOSITORY"]
     app = cfg["application"]["release_name"]
+    if candidate is None:
+        policy = cfg["application"].get("merge_policy", "manual")
+        return propose_dev(app, args.target, target, args.commit, base, args.image, policy)
     image = value["image"]
     key = hashlib.sha256(f"{app}/{image['repository']}@{image['digest']}".encode()).hexdigest()
     prefix = f"delivery/{args.target}/{key}/"
-    policy = cfg["application"].get("merge_policy", "manual") if candidate is None else "manual"
+    policy = "manual"
     existing = pending_proposal(repository, args.target, target, prefix, value, candidate)
     if existing:
         git("restore", "--", target)

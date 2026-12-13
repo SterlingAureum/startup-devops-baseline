@@ -39,6 +39,35 @@ for each entry in the example inventory. Mixed diffs also run the checks
 selected by the other changed paths. Workflow names and required check names
 are unchanged by the lifecycle entrypoint split.
 
+### Concurrent dev releases
+
+Both delivery adapters maintain one dev PR per app and environment on
+`delivery/apps/<app>/<environment>`. Newer checked revisions replace the
+proposal on the same branch. Git ancestry orders source commits. Workflow
+run number and build attempt order retries of a single source SHA. The image
+workflow queues pending jobs per concurrency group. Completion order can
+differ from commit order.
+
+The writer and PR gate check source history against main, including changes
+followed by a revert. A change to the standard release file or the additional
+app's files also invalidates an in-flight build. Another app's registration
+and policy-only edits can proceed independently. For an invalidated build,
+wait for the newer publication or request a fresh run on main. Check the
+source and digest in the PR after each update. The standard image receipt
+is still required. Additional app commit trailers identify the proposal
+and allow a digest-only comparison. They provide no registry attestation.
+
+Enable [strict required checks](../../docs/operations/personal-fork.md#require-the-delivery-check-on-main).
+When main advances, use Update branch on the PR and wait for checks again.
+A changed app source requires a fresh publication. Keep manual changes on a
+separate branch. Unexpected commits or a concurrent push stop the writer.
+After a failed PR creation, rerun the job to reuse the pushed proposal.
+
+Before the first run after upgrading, review outstanding dev PRs using the
+old branch format. Close obsolete PRs and review any leftover unmerged
+legacy app branch before deleting it. A merged bot commit already on main
+can be reused directly.
+
 ### Checked plan and operator intent
 
 After applicable jobs pass, the aggregate shows the version 1 plan in its job
@@ -190,7 +219,7 @@ hashes. A sibling environment may still be pending or have failed. Existing
 deployed release files remain valid. Pending PRs with pre-schema or expired
 evidence require fresh source verification.
 
-Proposal writers share a concurrency group per target. If GitHub replaces a pending
+Test and prod proposal writers share a concurrency group per target. If GitHub replaces a pending
 proposal in that group, reverify the desired current candidate to request it again. A matching open proposal
 with valid evidence is reused. A stale matching PR is reported for review and
 closure before reproposal. A retry can reuse a pushed branch with the exact

@@ -1,0 +1,108 @@
+"""Offline delivery inventory for the checked tree and, optionally, a PR base."""
+import json
+import os
+from pathlib import Path
+
+import additional_apps
+from app_bindings import check_field, resolve_bindings
+from common import ROOT, Rejected, application_entries, repo_path
+from gitops import render_parent
+
+
+def parents(cfg, tree=None):
+    for target, env in cfg["environments"].items():
+        manifests = [env["root_manifest"], *env.get("database_profiles", {}).values()]
+        if env.get("personal_http_root"):
+            manifests.append(env["personal_http_root"])
+        for manifest in manifests:
+            yield target, *render_parent(cfg, target, manifest, tree=tree)
+        # The CLI switches the overlay source during database preparation.
+        for folder in env["cluster_paths"]:
+            if folder.rstrip("/").endswith("-prepare-database"):
+                yield target, *render_parent(cfg, target, env["root_manifest"], tree=tree,
+                                             transition=folder.rstrip("/"))
+
+
+def previous_bindings(tree):
+    """Read only the base declarations. A PR may be repairing invalid old bindings."""
+    catalog = repo_path("delivery/standard/config.json", tree)
+    if not catalog.is_file():
+        return set()
+    cfg = json.loads(catalog.read_text())
+    entries = application_entries(cfg, catalog, tree)
+    folders = {f"apps/{app}/{folder}": app for app, entry in entries.items()
+               for folder in entry["deployments"].values()}
+    before = set()
+    if folders:
+        for target, root, children in parents(cfg, tree):
+            for child in children:
+                path = (child["spec"].get("source") or {}).get("path")
+                if path in folders:
+                    before.add((target, root["spec"]["source"]["path"], folders[path],
+                                child["metadata"]["name"], path))
+    return before
+
+
+def deployment_images(path, namespace):
+    documents = additional_apps.render_deployment(repo_path(path))
+    images = []
+    for doc in documents:
+        if doc["kind"] == "Deployment":
+            check_field(path, "Deployment namespace", namespace, doc["metadata"].get("namespace", namespace))
+            images.extend(c["image"] for c in doc["spec"]["template"]["spec"]["containers"])
+    return sorted(set(images))
+
+
+def report_bindings(cfg, base_dir=None):
+    additional_apps.app_roots(cfg)
+    entries = cfg["additional_apps"]
+    rows = []
+    active = set()
+    profiles = set()
+    standard = {}
+    images = {}
+    for target, root, children in parents(cfg):
+        source = root["spec"]["source"]
+        profile = source["path"]
+        profiles.add(profile)
+        env = cfg["environments"][target]
+        if target not in standard:
+            standard[target] = {"application": env["application"], "release": env["release"], "profiles": []}
+        standard[target]["profiles"].append(profile)
+        matches = resolve_bindings(cfg, target, root, children, ROOT)
+        for app, match in matches.items():
+            path = match["path"]
+            key = (path, match["namespace"])
+            if key not in images:
+                images[key] = deployment_images(*key)
+            active.add((target, profile, app, match["application"], path))
+            rows.append({"app": app, "consumer": target, "profile": profile, **match,
+                         "revision": source["targetRevision"], "images": images[key]})
+
+    registrations = []
+    for app, entry in sorted(entries.items()):
+        unknown = set(entry.get("required_profiles", [])) - profiles
+        if unknown:
+            raise Rejected(f"{app}: unknown required profiles {sorted(unknown)}")
+        for target, folder in entry["deployments"].items():
+            path = f"apps/{app}/{folder}"
+            consumers = [row["profile"] for row in rows if row["path"] == path]
+            publish = entry.get("publish", {})
+            manifest = None
+            if publish.get("environment") == target:
+                manifest = path + "/" + publish.get("manifest", "workload.yaml")
+            registrations.append({"app": app, "target": target, "path": path, "publish_manifest": manifest,
+                                  "consumers": consumers})
+    before = previous_bindings(base_dir.resolve()) if base_dir else set()
+    removed = [{"consumer": target, "profile": profile, "app": app, "application": name, "path": path}
+               for target, profile, app, name, path in sorted(before - active)]
+    report = {"standard": standard, "registrations": registrations, "bindings": rows, "removed": removed}
+    print(json.dumps(report, indent=2))
+    if (removed or registrations) and os.getenv("GITHUB_STEP_SUMMARY"):
+        with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as stream:
+            print("### Additional app bindings\n", file=stream)
+            if removed:
+                print("**Review removed GitOps bindings and Argo CD pruning.**\n", file=stream)
+            for row in removed + registrations:
+                print("    " + json.dumps(row), file=stream)
+    return report

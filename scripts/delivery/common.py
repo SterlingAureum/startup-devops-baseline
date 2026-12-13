@@ -53,10 +53,17 @@ def config(path=DEFAULT_CONFIG):
             raise Rejected("The standard production target requires the prod runtime stage")
     if value["application"].get("merge_policy", "manual") not in ("manual", "auto"):
         raise Rejected("application.merge_policy must be manual or auto")
-    entries = value.setdefault("additional_apps", {})
+    value["additional_apps"] = application_entries(value, path, ROOT)
+    promotion_chain(value)
+    return value
+
+
+def application_entries(value, path, tree):
+    entries = value.get("additional_apps", {})
     if not isinstance(entries, dict):
         raise Rejected("additional_apps must be an object")
-    for manifest in sorted((ROOT / "apps").glob("*/delivery.json")):
+    entries = entries.copy()
+    for manifest in sorted((tree / "apps").glob("*/delivery.json")):
         name = manifest.parent.name
         if manifest.resolve() != manifest:
             raise Rejected(f"Expected a regular app descriptor: {manifest}")
@@ -66,8 +73,7 @@ def config(path=DEFAULT_CONFIG):
             entries[name] = json.loads(manifest.read_text())
         except ValueError as error:
             raise Rejected(f"{manifest}: {error}") from error
-    promotion_chain(value)
-    return value
+    return entries
 
 
 def promotion_chain(cfg):
@@ -97,11 +103,12 @@ def promotion_source(cfg, target):
     return chain[chain.index(target) - 1]
 
 
-def repo_path(value):
+def repo_path(value, tree=None):
+    tree = ROOT if tree is None else tree
     if not isinstance(value, str) or not value:
         raise Rejected("Expected a nonempty repository-relative path")
-    path = ROOT / value
-    if Path(value).is_absolute() or not path.resolve().is_relative_to(ROOT):
+    path = tree / value
+    if Path(value).is_absolute() or not path.resolve().is_relative_to(tree):
         raise Rejected("Expected a path within the repository")
     return path
 

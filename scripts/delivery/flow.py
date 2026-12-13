@@ -12,6 +12,7 @@ import tempfile
 import yaml
 
 import additional_apps
+from binding_report import report_bindings
 from app_release import merge_policy
 from common import (COMMIT, DIGEST, IDENTITY_FIELDS, ROOT, Rejected, UniqueLoader, config, emit_output,
                     fingerprint, git, identity, load_yaml, promotion_chain, promotion_source, release, repo_path, run)
@@ -65,7 +66,8 @@ def classify(paths, cfg, full_checks=False, publish_app=None):
         if not full_checks or publish_app not in publishable:
             raise Rejected(f"Select a registered, publish-enabled app for manual checks: {publish_app}")
         releases = [publish_app]
-    return {"additional_tasks": tasks, "publish_apps": releases,
+    bindings = platform or shared or any("environment" in task for task in tasks)
+    return {"additional_tasks": tasks, "publish_apps": releases, "bindings": bindings,
             "application": app, "tests": app or shared, "iac": affected("iac") or shared,
             "platform": platform or shared, "render": bool(selected),
             "environments": sorted(selected), "runtime_targets": sorted(runtime),
@@ -329,6 +331,8 @@ def main():
     promote.add_argument("--source-stage", choices=("dev", "test"))
     render = sub.add_parser("render")
     render.add_argument("--environment", required=True)
+    bindings = sub.add_parser("bindings", help="Inspect registered apps across rendered GitOps roots")
+    bindings.add_argument("--base-dir", type=Path, help="Compare with a PR base checkout")
     sub.add_parser("platform")
     extra = sub.add_parser("check-additional-app")
     extra.add_argument("--app", required=True)
@@ -380,6 +384,8 @@ def main():
         elif args.command == "render":
             render_environment(cfg, args.environment)
             print(f"PASS: rendered application for {args.environment}")
+        elif args.command == "bindings":
+            report_bindings(cfg, args.base_dir)
         elif args.command == "platform":
             platform_check()
         elif args.command == "check-additional-app":

@@ -29,6 +29,7 @@ jobs:
       application: ${{ steps.route.outputs.application }}
       publish_apps: ${{ steps.route.outputs.publish_apps }}
       additional_tasks: ${{ steps.route.outputs.additional_tasks }}
+      bindings: ${{ steps.route.outputs.bindings }}
       application_id: ${{ steps.route.outputs.application_id }}
       tests: ${{ steps.route.outputs.tests }}
       iac: ${{ steps.route.outputs.iac }}
@@ -76,15 +77,31 @@ jobs:
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
 
   unit:
+    needs: route
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1
         with:
           version: v3.18.6
       - run: python3 -m pip install -r scripts/ops/requirements-preflight.txt
+      - name: Check registered app bindings and shared deployment paths
+        if: needs.route.outputs.bindings == 'true'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          args=()
+          if [[ -n "$PR_BASE" ]]; then
+            base_dir="$(mktemp -d)"
+            trap 'rm -rf "$base_dir"' EXIT
+            git archive "$PR_BASE" | tar -x -C "$base_dir"
+            args+=(--base-dir "$base_dir")
+          fi
+          python3 scripts/delivery/flow.py bindings "${args[@]}"
       - name: Preflight every environment in the example inventory offline
         run: |
           python3 - <<'PYTHON'

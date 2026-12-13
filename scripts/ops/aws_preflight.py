@@ -15,7 +15,7 @@ import yaml
 import ops_log
 from aws_gitops import cluster_patches
 from aws_state import backend_path, local_snapshot
-from configuration import ROOT, OpsError, UniqueLoader, cli_hint, endpoint_manifest, load_yaml, require
+from configuration import ROOT, OpsError, UniqueLoader, cli_hint, delivery_bindings, endpoint_manifest, load_yaml, require
 
 
 def read_inputs(path):
@@ -336,6 +336,7 @@ def inspect(selected, env, config_path, personal=False):
     if endpoint_mode == "https":
         require(urlsplit(target["url"]).hostname == values["demo_api_hostname"], "Terraform hostname differs from delivery URL")
     children = cluster_children(root_app, selected.stage, cluster)
+    report["additional_bindings"] = delivery_bindings(ROOT, name, root_app, children.values())
     require(target["application"] in children, "Runtime target Application is absent from the overlay")
     if mode == "none":
         helm = children[target["application"]]["spec"]["source"]["helm"]

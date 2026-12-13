@@ -12,6 +12,10 @@ from urllib.parse import urlsplit
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "delivery"))
+from app_bindings import resolve_bindings
+from common import application_entries
+
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_CONFIG = ROOT / "config/environments.example.yaml"
 ARGOCD_BOOTSTRAP = ROOT / "config/argocd-bootstrap.yaml"
@@ -144,6 +148,18 @@ class AwsTarget:
     delivery_environment: str
     gitops_root: str
     catalog: dict
+
+
+def delivery_bindings(directory, target, root, children):
+    # A local deployment can select a different commit or a GitOps-only repository.
+    tree = directory.resolve()
+    path = tree / "delivery/standard/config.json"
+    if not path.is_file():
+        return {}
+    require(path.resolve() == path, "Expected a regular delivery catalog")
+    catalog = json.loads(path.read_text())
+    catalog["additional_apps"] = application_entries(catalog, path, tree)
+    return resolve_bindings(catalog, target, root, children, tree)
 
 
 def delivery_target(env):

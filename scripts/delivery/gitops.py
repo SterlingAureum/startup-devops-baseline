@@ -5,6 +5,7 @@ import tempfile
 
 import yaml
 
+from app_bindings import resolve_bindings
 from common import ROOT, Rejected, UniqueLoader, load_yaml, release, repo_path, run
 from offline import validate
 
@@ -20,19 +21,19 @@ def source(app):
     return spec["source"]
 
 
-def render_chart(app):
+def render_chart(app, tree=None):
     src = source(app)
     options = src.get("helm", {})
     if (set(src) - {"repoURL", "path", "targetRevision", "helm"} or
             set(options) - {"releaseName", "valueFiles", "values", "valuesObject", "parameters"}):
         raise Rejected("Unsupported Application source or Helm options in the standard render adapter")
-    chart = repo_path(src["path"])
+    chart = repo_path(src["path"], tree)
     command = ["helm", "template", options.get("releaseName", app["metadata"]["name"]), str(chart),
                "--namespace", app["spec"]["destination"]["namespace"]]
     for name in options.get("valueFiles", []):
         if not isinstance(name, str) or name.startswith(("/", "$")):
             raise Rejected("Expected a chart-relative values file")
-        command += ["-f", str(repo_path(str(Path(src["path"]) / name)))]
+        command += ["-f", str(repo_path(str(Path(src["path"]) / name), tree))]
     with tempfile.TemporaryDirectory() as directory:
         if "valuesObject" in options or "values" in options:
             values = Path(directory) / "values.yaml"
@@ -60,29 +61,40 @@ def render_environment(cfg, environment):
     return primary
 
 
-def render_root(cfg, environment, manifest, database_mode=None):
+def render_parent(cfg, environment, manifest, *, tree=None, transition=None):
     env = cfg["environments"][environment]
-    app = cfg["application"]
-    root = load_yaml(repo_path(manifest))
+    root = load_yaml(repo_path(manifest, tree))
     src = source(root)
-    if not any(repo_path(src["path"]).resolve().is_relative_to(repo_path(folder).resolve())
-               and repo_path(manifest).resolve().is_relative_to(repo_path(folder).resolve())
+    if transition:
+        src["path"] = transition
+    if not any(repo_path(src["path"], tree).resolve().is_relative_to(repo_path(folder, tree).resolve())
+               and repo_path(transition or manifest, tree).resolve().is_relative_to(repo_path(folder, tree).resolve())
                for folder in env["cluster_paths"]):
         raise Rejected("Root manifest and source must belong to the environment fingerprint")
     repo = src["repoURL"]
     expected_repo = os.environ.get("GITHUB_REPOSITORY")
-    if expected_repo and repo.removesuffix(".git").lower() != ("https://github.com/" + expected_repo).lower():
+    if tree is None and expected_repo and repo.removesuffix(".git").lower() != ("https://github.com/" + expected_repo).lower():
         raise Rejected("Root Git URL differs from the checked repository")
     if src["targetRevision"] not in {"HEAD", cfg["base_branch"]}:
         raise Rejected("Standard CI renders the proposed main tree; root tracks a different revision")
     if environment == "local":
-        parent = render_chart(root)
+        parent = render_chart(root, tree)
     else:
         if set(src) != {"path", "targetRevision", "repoURL"}:
             raise Rejected("Unsupported Kustomize root overrides")
-        parent = run(["kubectl", "kustomize", str(repo_path(src["path"]))], cwd=ROOT, capture_output=True).stdout
-    matches = [doc for doc in yaml.load_all(parent, Loader=UniqueLoader)
-               if doc and doc.get("kind") == "Application" and doc["metadata"]["name"] == env["application"]
+        parent = run(["kubectl", "kustomize", str(repo_path(src["path"], tree))], cwd=ROOT, capture_output=True).stdout
+    children = [doc for doc in yaml.load_all(parent, Loader=UniqueLoader) if doc and doc.get("kind") == "Application"]
+    return root, children
+
+
+def render_root(cfg, environment, manifest, database_mode=None):
+    env = cfg["environments"][environment]
+    app = cfg["application"]
+    root, children = render_parent(cfg, environment, manifest)
+    src = source(root)
+    repo = src["repoURL"]
+    resolve_bindings(cfg, environment, root, children, ROOT)
+    matches = [doc for doc in children if doc["metadata"]["name"] == env["application"]
                and doc["metadata"].get("namespace") == root["spec"]["destination"]["namespace"]]
     if len(matches) != 1:
         raise Rejected(f"Expected exactly one child Application {env['application']} under {env['root_manifest']}")

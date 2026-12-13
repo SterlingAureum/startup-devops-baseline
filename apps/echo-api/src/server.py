@@ -17,7 +17,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             with LATENCY.time():
-                self.send_json({"app": "echo-api", "version": "v2"})
+                self.send_json({"app": "echo-api", "version": "v3"})
             REQUESTS.inc()
         elif self.path == "/health":
             self.send_json({"status": "ok"})

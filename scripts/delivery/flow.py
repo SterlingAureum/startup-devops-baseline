@@ -21,7 +21,10 @@ from image_receipt import require_published
 from verification import require_pass, verified_report
 
 
-def classify(paths, cfg, full_checks=False, publish_app=None):
+def classify(paths, cfg, full_checks=False, publish_app=None, *, base=None):
+    previous, handled = additional_apps.registration_changes(paths, base)
+    paths = [path for path in paths if path not in handled]
+
     def affected(group):
         return any(any(path.startswith(prefix) if prefix.endswith(("/", "-")) else path == prefix
                        for prefix in cfg["paths"][group]) for path in paths)
@@ -57,16 +60,12 @@ def classify(paths, cfg, full_checks=False, publish_app=None):
             runtime.append(name)
     if app or shared:
         selected.update(cfg["environments"])
-    tasks = additional_apps.tasks(paths, cfg, roots, shared)
-    # A shared change can require every check without requesting any releases.
-    direct = additional_apps.tasks(paths, cfg, roots, False)
-    publishable = {name for name, entry in cfg.get("additional_apps", {}).items() if "publish" in entry}
-    releases = sorted(row["app"] for row in direct if "environment" not in row and row["app"] in publishable)
+    tasks, releases = additional_apps.tasks(paths, cfg, roots, shared, previous)
     if publish_app:
-        if not full_checks or publish_app not in publishable:
+        if not full_checks or "publish" not in cfg["additional_apps"].get(publish_app, {}):
             raise Rejected(f"Select a registered, publish-enabled app for manual checks: {publish_app}")
         releases = [publish_app]
-    bindings = platform or shared or any("environment" in task for task in tasks)
+    bindings = platform or shared or bool(previous) or any("environment" in task for task in tasks)
     return {"additional_tasks": tasks, "publish_apps": releases, "bindings": bindings,
             "application": app, "tests": app or shared, "iac": affected("iac") or shared,
             "platform": platform or shared, "render": bool(selected),
@@ -349,7 +348,8 @@ def main():
     try:
         cfg = config()
         if args.command == "classify":
-            result = classify(changed_paths(args.base, args.head), cfg, args.full_checks, args.publish_app)
+            result = classify(changed_paths(args.base, args.head), cfg, args.full_checks, args.publish_app,
+                              base=args.base)
             emit_output("application_id", cfg["application"]["release_name"])
             for name, value in result.items():
                 emit_output(name, json.dumps(value, separators=(",", ":")))
@@ -360,7 +360,7 @@ def main():
             else:
                 if not args.head:
                     raise Rejected("Push routing requires --head")
-                targets = classify(changed_paths(args.base, args.head), cfg)["runtime_targets"]
+                targets = classify(changed_paths(args.base, args.head), cfg, base=args.base)["runtime_targets"]
             rows = runtime_matrix(cfg, targets, args.environment is not None,
                                   os.getenv("DELIVERY_PROD_ENABLED") == "true")
             for row in rows:

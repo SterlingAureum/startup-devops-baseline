@@ -16,6 +16,11 @@ job that is skipped, failed or cancelled cannot pass the aggregate.
 
 `config.json` defines application, IaC, platform and shared tooling paths. Mixed
 changes combine checks; unknown code/config paths run the full current checks.
+For catalog edits limited to `application.merge_policy` and `additional_apps`,
+the router validates the policy and selects the changed app registrations.
+Changes to shared catalog settings still run the full checks. The
+[per-app trigger table](../examples/personal-app.md#what-triggers-a-release)
+covers first publication, policy edits and manifest-only changes.
 Ordinary documentation and `archive/` changes do not rebuild the app or replay
 historical validators. Repository syntax/entrypoint checks, tests and secret
 scanning still run. Archives are included in secret scanning.

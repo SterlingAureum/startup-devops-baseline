@@ -1,10 +1,11 @@
 """Offline checks for registered Kustomize applications."""
 from decimal import Decimal
+import json
 import re
 
 import yaml
 
-from common import DIGEST, Rejected, UniqueLoader, load_yaml, repo_path, run
+from common import DIGEST, Rejected, UniqueLoader, git, load_yaml, repo_path, run
 
 
 LIMIT_RANGE = "platform/security/namespace-guardrails/startup-apps/limit-range.yaml"
@@ -65,25 +66,71 @@ def app_roots(cfg):
     return roots
 
 
-def tasks(paths, cfg, roots, shared):
+def registration_changes(paths, base):
+    """Return previous entries for changed registrations and paths handled here."""
+    catalog = "delivery/standard/config.json"
+    descriptors = {path: path.split("/")[1] for path in paths
+                   if re.fullmatch(r"apps/[a-z0-9]+(?:-[a-z0-9]+)*/delivery[.]json", path)}
+    # Path-only callers cannot distinguish a new descriptor from an edit.
+    previous = dict.fromkeys(descriptors.values())
+    handled = set(descriptors)
+    if base is None or not (descriptors or catalog in paths):
+        return previous, handled
+
+    # An absent file is a new registration. A failed Git read must fail the route.
+    existing = set(git("ls-tree", "--name-only", base, "--", catalog, *descriptors).splitlines())
+    if catalog in paths:
+        before = json.loads(git("show", f"{base}:{catalog}")) if catalog in existing else {}
+        after = json.loads(repo_path(catalog).read_text())
+        old_apps = before.pop("additional_apps", {})
+        new_apps = after.pop("additional_apps", {})
+        for name in old_apps.keys() | new_apps.keys():
+            if old_apps.get(name) != new_apps.get(name):
+                previous[name] = old_apps.get(name)
+        # Keep full checks for any change to shared routing or platform settings.
+        for value in (before, after):
+            value.get("application", {}).pop("merge_policy", None)
+        if before == after:
+            handled.add(catalog)
+
+    # A registration may move between the catalog and an app file in the same PR.
+    for path, name in descriptors.items():
+        if path in existing:
+            previous[name] = json.loads(git("show", f"{base}:{path}"))
+    return previous, handled
+
+
+def tasks(paths, cfg, roots, shared, previous):
     selected = []
+    releases = []
     for name, root in roots.items():
+        entry = cfg["additional_apps"][name]
+        changed = name in previous
+        before = previous.get(name, entry) or {}
         changes = {path for path in paths if path.startswith(root)}
-        manifest_changes = set()
-        for env, folder in cfg["additional_apps"][name]["deployments"].items():
+        source = changes.copy()
+        for env, folder in entry["deployments"].items():
             matching = {p for p in changes if p.startswith(root + folder + "/")}
-            manifest_changes.update(matching)
-            if shared or matching or root + "delivery.json" in changes or LIMIT_RANGE in paths:
+            source.difference_update(matching)
+            if shared or matching or changed or LIMIT_RANGE in paths:
                 selected.append({"app": name, "environment": env})
-        source_changes = changes - manifest_changes
-        if shared or source_changes:
+
+        # During a folder move, deleted manifests under the previous path are
+        # deployment changes too. Files retained outside the new path count as source.
+        if changed and source:
+            old_folders = tuple(root + path + "/" for path in before.get("deployments", {}).values())
+            source = {path for path in source if not path.startswith(old_folders) or repo_path(path).exists()}
+
+        publish = "publish" in entry
+        image_change = bool(source) or not before or (publish and "publish" not in before)
+        if publish and image_change:
+            releases.append(name)
+        if shared or image_change or entry["source_check"] != before.get("source_check"):
             task = {"app": name}
-            if source_changes and (
-                "publish" in cfg["additional_apps"][name] or repo_path(root + "Dockerfile").is_file()
-            ):
+            if image_change and (publish or repo_path(root + "Dockerfile").is_file()):
                 task["scan_image"] = True
             selected.append(task)
-    return selected
+    return selected, sorted(releases)
 
 
 def quantity(value):

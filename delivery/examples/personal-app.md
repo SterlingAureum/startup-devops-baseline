@@ -142,10 +142,32 @@ checks run before the image build. A fixable HIGH or CRITICAL finding fails
 to block the merge. A deployment-only digest update runs manifest checks.
 Publication scans the image again immediately before pushing it.
 
-A main push changing app source or its descriptor requests publication after
-the checks pass. Changes only in deployment folders run manifest checks.
-Shared checks can validate many apps without publishing them. On a manual
-main run select the additional app by name:
+### What triggers a release
+
+The router compares the checked revision with the PR base or the previous
+main revision. It combines decisions per app across the entire Git range.
+
+| Change | Checks for that app | Request a dev digest PR on main |
+| --- | --- | --- |
+| Source, Dockerfile or other build inputs | Source check and applicable PR image scan | Yes, with publish enabled |
+| First registration or adding the publish block | Source, applicable PR image scan, manifests and bindings | Yes, with publish enabled |
+| Merge policy, namespace, required profiles, deployment path or manifest name | Manifests and bindings | No |
+| Only the source_check command in delivery.json | New source check, manifests and bindings | No |
+| Deployment files, including a digest update | Affected manifests and bindings | No |
+| Moving an existing entry between the catalog and delivery.json | Manifests and bindings | No |
+| Removing the publish block | Manifests and bindings | No |
+
+Files under the app directory outside its registered deployment folders
+and delivery.json count as source, including test scripts. A source check
+can run its own build. Removing and later re-enabling publication requests
+a fresh release. A policy edit affects future proposals. Review any open
+digest PR separately.
+
+The route job prints the selected checks in `additional_tasks` and the
+release candidates in `publish_apps`. The quality gate records publication
+intent only on main. Shared checks can validate many apps without publishing
+them. To request a fresh digest after a configuration change, select the
+app on a manual main run:
 
 ```bash
 gh workflow run delivery-validate.yaml --repo OWNER/FORK --ref main -f publish_app=echo-api

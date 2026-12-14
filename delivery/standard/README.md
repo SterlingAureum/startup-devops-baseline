@@ -1,7 +1,7 @@
 # Current delivery workflow
 
-Five workflows implement delivery checks, image publication, runtime verification
-and promotion. Manual rehearsals exercise report handoff and a two-revision kind deployment.
+The delivery workflows implement checks, image publication, runtime verification,
+promotion and dev rollback. Manual rehearsals exercise report handoff and a two-revision kind deployment.
 The old
 `DELIVERY_FLOW_ENABLED` switch has no effect; disabling a current feature never
 restores an old workflow.
@@ -67,6 +67,53 @@ Before the first run after upgrading, review outstanding dev PRs using the
 old branch format. Close obsolete PRs and review any leftover unmerged
 legacy app branch before deleting it. A merged bot commit already on main
 can be reused directly.
+
+### Recover a failed publication
+
+| Last successful step | Recovery |
+| --- | --- |
+| Source checks, build or scan failed | Fix the inputs in a source PR. Retry a transient failure in its original run. |
+| The image job succeeded and the proposal failed | Resolve the reported error. In the original delivery image run, rerun only `propose-dev` or the additional app's `propose` job. It consumes the producing job's digest and attempt. |
+| Someone closed the digest PR by mistake | Reopen the current PR or rerun its proposal job. Review any manual branch edits first. |
+| The summary reports a stale build | Use the newer main run. If needed, dispatch delivery checks on main with `publish_image` or `publish_app`. |
+| A merged image caused a regression | Preview a dev rollback for that app. |
+
+### Roll back one dev image
+
+On main, select **Actions > delivery rollback > Run workflow**. Enter the
+registered app name, leave `target` at `previous` and keep `create_pr` off.
+This reads the first-parent history of the app's current dev release path.
+The summary shows the current and previous distinct images and a main
+commit containing the selected release. For another target, use a main
+commit which changed that file. For example, in a fork with echo-api:
+
+```bash
+git fetch origin main
+git log --first-parent --oneline origin/main -- apps/echo-api/deploy/workload.yaml
+git log --first-parent --oneline origin/main -- apps/demo-api/helm/values/releases/aws-dev.yaml
+```
+
+Use the release commit from the summary as `target` and enable `create_pr`.
+This needs the existing DELIVERY_PR_TOKEN. Creation checks GHCR availability
+and renders the proposed change. The standard app requires its original
+publication receipt at creation and PR validation. Receipts expire after
+30 days. Choose another eligible release or publish a source fix if the
+receipt is unavailable. Additional apps use the main manifest history and a
+literal digest from the fork's GHCR package.
+
+Review and merge the rollback PR manually, even for an auto-merge app.
+The PR gate recomputes the expected single-file change and checks that the
+current release is still the one selected. If it moved, preview again.
+Use strict required checks. A retry can reuse an existing rollback branch.
+Review other open release PRs for this app before merging.
+
+The selected image must work with the current schema and configuration.
+Source, database data and resources have independent lifecycles. Check every
+consumer of a shared manifest with `python3 scripts/delivery/flow.py bindings`.
+Verify the synced revision, running image and health on live clusters.
+Returning to a historical dev digest keeps optional runtime verification
+while suppressing automatic test proposals. A new source fix follows the
+ordinary publication flow.
 
 ### Checked plan and operator intent
 

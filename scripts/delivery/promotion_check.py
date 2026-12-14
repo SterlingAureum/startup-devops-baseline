@@ -12,6 +12,7 @@ import yaml
 from app_release import check_proposal, stale_build
 from common import IDENTITY_FIELDS, UniqueLoader, git, Rejected, config, promotion_source, identity, release, repo_path
 from image_receipt import require_published
+from rollback import check_rollback
 from flow import changed_paths, require_current_source
 
 from verification import reference_mismatch, require_pass, verified_report
@@ -58,6 +59,9 @@ def main():
     try:
         cfg = config()
         paths = changed_paths(args.base, args.head)
+        if args.proposal_branch.startswith("delivery/rollback/"):
+            check_rollback(cfg, args.proposal_branch, args.base, args.head)
+            return 0
         check_proposal(cfg, args.proposal_branch, args.base, args.head, paths)
         catalog_path = "delivery/standard/config.json"
         if catalog_path in paths:

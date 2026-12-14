@@ -65,11 +65,18 @@ def classify(paths, cfg, full_checks=False, publish_app=None, *, base=None):
             raise Rejected(f"Select a registered, publish-enabled app for manual checks: {publish_app}")
         releases = [publish_app]
     bindings = platform or shared or bool(previous) or any("environment" in task for task in tasks)
+    dev = cfg["promotion"]["dev"]
+    propose_test = dev in runtime
+    if propose_test and base:
+        # A return to a previous digest may be verified, but must not auto-promote.
+        path = cfg["environments"][dev]["release"]
+        digest = release(repo_path(path))["image"]["digest"]
+        propose_test = not git("log", "--first-parent", "-1", "--format=%H", "-S", digest, base, "--", path)
     return {"additional_tasks": tasks, "publish_apps": releases, "bindings": bindings,
             "application": app, "tests": app or shared, "iac": affected("iac") or shared,
             "platform": platform or shared, "render": bool(selected),
             "environments": sorted(selected), "runtime_targets": sorted(runtime),
-            "dev_release_changed": cfg["promotion"]["dev"] in runtime}
+            "dev_release_changed": dev in runtime, "propose_test": propose_test}
 
 
 def runtime_matrix(cfg, targets, manual, prod_enabled):
@@ -356,14 +363,18 @@ def main():
         elif args.command == "runtime-route":
             if args.environment is not None:
                 targets = [args.environment or cfg["promotion"]["dev"]]
+                propose_test = True
             else:
                 if not args.head:
                     raise Rejected("Push routing requires --head")
-                targets = classify(changed_paths(args.base, args.head), cfg, base=args.base)["runtime_targets"]
+                route = classify(changed_paths(args.base, args.head), cfg, base=args.base)
+                targets = route["runtime_targets"]
+                propose_test = route["propose_test"]
             rows = runtime_matrix(cfg, targets, args.environment is not None,
                                   os.getenv("DELIVERY_PROD_ENABLED") == "true")
             for row in rows:
-                row["test_target"] = cfg["promotion"]["test"] if row["environment"] == cfg["promotion"]["dev"] else ""
+                eligible = propose_test and row["environment"] == cfg["promotion"]["dev"]
+                row["test_target"] = cfg["promotion"]["test"] if eligible else ""
             emit_output("matrix", json.dumps(rows, separators=(",", ":")))
             print(json.dumps(rows))
         elif args.command == "promotion-route":

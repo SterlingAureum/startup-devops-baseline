@@ -126,7 +126,10 @@ def fingerprint(path):
 
 
 def release(path):
-    value = load_yaml(path)
+    return validate_release(load_yaml(path))
+
+
+def validate_release(value):
     image = value["image"]
     delivery = value["delivery"]
     if not DIGEST.fullmatch(image.get("digest", "")):

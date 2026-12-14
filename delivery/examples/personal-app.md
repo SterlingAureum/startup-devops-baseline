@@ -194,6 +194,9 @@ be retired in the fork.
   This policy applies to generated dev digest PRs. Your source PR follows the
   repository's ordinary merge policy.
 
+For a failed release or an earlier dev image, see
+[publication recovery and dev rollback](../standard/README.md#recover-a-failed-publication).
+
 ## Rehearse concurrent releases
 
 1. Choose manual merge and merge a source change (v3). Leave its digest PR open.

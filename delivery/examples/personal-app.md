@@ -4,6 +4,21 @@ This walkthrough uses a personal fork, GHCR and the existing aws-dev cluster.
 The app name comes from its directory. The commands assume echo-api, which
 serves HTTP on container port 8080. Run them from the fork root.
 
+## Which file changes on release or rollback?
+
+| Registration | Render input | Release target |
+| --- | --- | --- |
+| Standard app in `delivery/standard/config.json` | Helm chart in `application.chart` | `environments.aws-dev.release` stores the digest, version and publication metadata. |
+| Additional app in `apps/<app>/delivery.json` | Kustomize directory in `deployments.aws-dev` | `publish.manifest` defaults to `workload.yaml` inside that directory. The publisher edits the literal image on the matching Deployment and container. |
+
+The directory name `deploy` is configurable. The additional app publisher
+requires a Kustomize deployment even if your chart can run directly in Argo CD.
+Each consumer profile in the bindings table reads the same directory at its
+configured revision. Use separate paths for independently versioned deployments.
+The checked plan lists the jobs for this change. Its JSON `application_id`
+identifies the standard app. Check `additional_tasks` for your app and
+`publish_apps` for additional images requested on main.
+
 ## Register checks
 
 1. Put the source and Dockerfile under `apps/echo-api/`. Put the self-contained

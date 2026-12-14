@@ -113,7 +113,8 @@ jobs:
           for name in yaml.safe_load(inventory.read_text())["environments"]:
               subprocess.run(["python3", "scripts/ops/cli.py", "preflight", "--config", inventory, "--env", name], check=True)
           PYTHON
-      - run: python3 -m unittest discover -s tests -v
+      - name: Run unit tests without writing fixtures to the job summary
+        run: env -u GITHUB_STEP_SUMMARY python3 -m unittest discover -s tests -v
 
   application:
     needs: route

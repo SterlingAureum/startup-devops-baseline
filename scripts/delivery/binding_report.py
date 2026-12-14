@@ -1,4 +1,5 @@
 """Offline delivery inventory for the checked tree and, optionally, a PR base."""
+from html import escape
 import json
 import os
 from pathlib import Path
@@ -53,6 +54,33 @@ def deployment_images(path, namespace):
     return sorted(set(images))
 
 
+def cell(value):
+    text = escape(" ".join(value.splitlines())).replace("|", "&#124;")
+    return f"<code>{text}</code>"
+
+
+def write_summary(stream, registrations, removed):
+    print("### Additional app bindings\n", file=stream)
+    if removed:
+        print("**Review removed GitOps bindings and Argo CD pruning.**\n", file=stream)
+        print("| App | Consumer | Profile | Application | Deployment directory |", file=stream)
+        print("| --- | --- | --- | --- | --- |", file=stream)
+        for row in removed:
+            fields = [row[key] for key in ("app", "consumer", "profile", "application", "path")]
+            print("| " + " | ".join(map(cell, fields)) + " |", file=stream)
+        print(file=stream)
+    if registrations:
+        print("| App | Registered target | Deployment directory | Publish file | Consumer profiles |", file=stream)
+        print("| --- | --- | --- | --- | --- |", file=stream)
+        for row in registrations:
+            path = row["path"]
+            manifest = row["publish_manifest"]
+            filename = cell(manifest.removeprefix(path + "/")) if manifest else "Not configured"
+            consumers = "<br>".join(map(cell, row["consumers"])) or "None"
+            print(f"| {cell(row['app'])} | {cell(row['target'])} | {cell(path)} | {filename} | {consumers} |",
+                  file=stream)
+
+
 def report_bindings(cfg, base_dir=None):
     additional_apps.app_roots(cfg)
     entries = cfg["additional_apps"]
@@ -100,9 +128,5 @@ def report_bindings(cfg, base_dir=None):
     print(json.dumps(report, indent=2))
     if (removed or registrations) and os.getenv("GITHUB_STEP_SUMMARY"):
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as stream:
-            print("### Additional app bindings\n", file=stream)
-            if removed:
-                print("**Review removed GitOps bindings and Argo CD pruning.**\n", file=stream)
-            for row in removed + registrations:
-                print("    " + json.dumps(row), file=stream)
+            write_summary(stream, registrations, removed)
     return report

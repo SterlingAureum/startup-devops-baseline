@@ -1,5 +1,6 @@
 """Regression coverage for the route shared by successful checks and publication."""
 from pathlib import Path
+import io
 import json
 import os
 import subprocess
@@ -39,6 +40,30 @@ def workflow_run():
 
 
 class PlanTests(unittest.TestCase):
+    def test_additional_app_summary_distinguishes_pr_checks_from_main_publication(self):
+        outputs = route_outputs([])
+        outputs["additional_tasks"] = '[{"app":"echo-api","environment":"aws-dev"}]'
+        env = dict(producer("pull_request"), GITHUB_REF="refs/pull/32/merge")
+        plan = check_plan.record(outputs, env)
+        stream = io.StringIO()
+        check_plan.write_summary(stream, plan, {"unit": {"result": "success"}, "iac": {"result": "skipped"}})
+        summary, details = stream.getvalue().split("<details>")
+        self.assertIn("[PR #32]", summary)
+        self.assertIn("/team/app/pull/32)", summary)
+        self.assertIn("unit", summary)
+        self.assertNotIn("iac", summary)
+        self.assertIn("echo-api", summary)
+        self.assertIn("aws-dev", summary)
+        self.assertNotIn(plan["application_id"], summary)
+        self.assertIn("Image publication requested: none", summary)
+        self.assertIn(json.dumps(plan, indent=2), details)
+
+        outputs.update(additional_tasks='[{"app":"echo-api","scan_image":true}]', publish_apps='["echo-api"]')
+        stream = io.StringIO()
+        check_plan.write_summary(stream, check_plan.record(outputs, producer()), {})
+        self.assertIn("Image publication requested: <code>echo-api</code>", stream.getvalue())
+        self.assertNotIn("source and image scan", stream.getvalue())
+
     def test_runtime_targets_and_promotion_intent(self):
         cases = [
             (["scripts/ops/cli.py"], [], [], False),

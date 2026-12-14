@@ -3,6 +3,7 @@ import argparse
 from dataclasses import dataclass
 import json
 import os
+from pathlib import PurePosixPath
 import re
 import subprocess
 import sys
@@ -29,6 +30,7 @@ class Rollback:
     old_image: str
     image: str
     content: str
+    historical_path: str
 
     @property
     def branch(self):
@@ -63,28 +65,87 @@ def restore_identity(current, historical, repository):
     return yaml.safe_dump(value, sort_keys=False)
 
 
+def registered_manifest(revision, app, dev):
+    """Read the dev registration at a move boundary without checking out old code."""
+    descriptor = f"apps/{app}/delivery.json"
+    catalog = "delivery/standard/config.json"
+    files = git("ls-tree", "--name-only", revision, "--", descriptor, catalog).splitlines()
+    cfg = json.loads(read_file(revision, catalog)) if catalog in files else {}
+    if cfg.get("promotion", {}).get("dev", dev) != dev:
+        return None
+    entry = cfg.get("additional_apps", {}).get(app)
+    if descriptor in files:
+        if entry is not None:
+            raise Rejected(f"Ambiguous registration for {app} at {revision}")
+        entry = json.loads(read_file(revision, descriptor))
+    if not entry or entry.get("publish", {}).get("environment") != dev:
+        return None
+    folder = entry["deployments"][dev]
+    filename = entry["publish"].get("manifest", "workload.yaml")
+    for part in (folder, filename):
+        path = PurePosixPath(part)
+        if not path.parts or path.is_absolute() or ".." in path.parts or str(path) != part:
+            raise Rejected(f"Invalid historical manifest path for {app} at {revision}")
+    return f"apps/{app}/{folder}/{filename}"
+
+
+def manifest_history(base, app, dev, path):
+    """Walk first-parent path segments. Only a registered, exact move joins two segments."""
+    while True:
+        # One literal file gives one NUL-separated commit, status and filename per change.
+        log = git("--literal-pathspecs", "log", "--first-parent", "--no-renames",
+                  "--format=%H", "--name-status", "-z", base, "--", path)
+        fields = iter(log.rstrip("\0").split("\0") if log else [])
+        for sha, status, name in zip(fields, fields, fields, strict=True):
+            if name != path or status.strip() not in ("A", "M"):
+                return
+            yield sha, path
+            if status.strip() == "A":
+                break
+        else:
+            return
+
+        # Never splice in an older incarnation of a deleted/recreated file.
+        parents = git("rev-list", "-1", "--parents", sha).split()
+        if len(parents) < 2 or registered_manifest(sha, app, dev) != path:
+            return
+        base = parents[1]
+        old = registered_manifest(base, app, dev)
+        if not old or old == path:
+            return
+        change = git("--literal-pathspecs", "diff", "--name-status", "-z",
+                     "--find-renames=100%", base, sha, "--", old, path)
+        if change != f"R100\0{old}\0{path}\0":
+            return
+        path = old
+
+
 def plan(cfg, app, base, selection, repository):
     standard = app == cfg["application"]["release_name"]
     if not standard and (app not in additional_apps.app_roots(cfg)
                          or "publish" not in cfg["additional_apps"][app]):
         raise Rejected(f"Choose a registered dev publication: {app}")
     path = release_target(cfg, app)
-    history = git("log", "--first-parent", "--format=%H", base, "--", path).splitlines()
+    if standard:
+        commits = git("log", "--first-parent", "--format=%H", base, "--", path).splitlines()
+        history = [(sha, path) for sha in commits]
+    else:
+        history = list(manifest_history(base, app, cfg["promotion"]["dev"], path))
     if len(history) < 2:
         raise Rejected(f"No earlier main release for {app} at {path}")
     current = read_file(base, path)
     old_image = image_ref(current, app, standard)
     if selection == "previous":
-        selected = next((sha for sha in history[1:]
-                         if image_ref(read_file(sha, path), app, standard) != old_image), None)
+        selected = next((item for item in history[1:]
+                         if image_ref(read_file(*item), app, standard) != old_image), None)
         if not selected:
             raise Rejected(f"No previous distinct image for {app}")
     else:
-        matches = [sha for sha in history[1:] if sha.startswith(selection)]
+        matches = [item for item in history[1:] if item[0].startswith(selection)]
         if not re.fullmatch("[0-9a-f]{7,40}", selection) or len(matches) != 1:
             raise Rejected("Select an earlier, unambiguous main release commit for this app")
         selected = matches[0]
-    historical = read_file(selected, path)
+    historical = read_file(*selected)
     image = image_ref(historical, app, standard)
     if image == old_image:
         raise Rejected(f"{app} already uses {image}")
@@ -95,7 +156,8 @@ def plan(cfg, app, base, selection, repository):
         content = restore_identity(current, historical, repository)
     else:
         content = replace_image(current, app, image)
-    return Rollback(app, cfg["promotion"]["dev"], path, history[0], selected, old_image, image, content)
+    return Rollback(app, cfg["promotion"]["dev"], path, history[0][0], selected[0],
+                    old_image, image, content, selected[1])
 
 
 def validate_change(proposal, base, head):
@@ -166,7 +228,8 @@ def main():
     proposal = plan(cfg, args.app, base, args.to, repository)
     body = (f"Dev rollback for {args.app} in {proposal.environment}.\n\n"
             f"Current: {proposal.old_image}\n\nRestore: {proposal.image}\n\n"
-            f"Main release commit: {proposal.selected}\n\nManifest: {proposal.path}\n\n"
+            f"Main release commit: {proposal.selected}\n\nHistorical manifest: {proposal.historical_path}\n\n"
+            f"Manifest to update: {proposal.path}\n\n"
             "Review the digest and compatibility with current settings before merging.")
     summary(body)
     if not args.pr:

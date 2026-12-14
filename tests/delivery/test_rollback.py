@@ -86,6 +86,93 @@ spec:
                                         "--proposal-branch", proposal.branch]):
             return promotion_check.main()
 
+    def register(self, central=False):
+        self.descriptor = f"apps/{self.echo}/delivery.json"
+        if central:
+            self.descriptor = "delivery/standard/config.json"
+            (self.root / self.descriptor).parent.mkdir(parents=True, exist_ok=True)
+        self.base = self.commit(self.descriptor, self.registration())
+
+    def registration(self):
+        entry = self.cfg["additional_apps"][self.echo]
+        return json.dumps(entry if self.descriptor.startswith("apps/") else self.cfg)
+
+    def move(self, folder, filename="workload.yaml", *, copy=False, edit=False):
+        entry = self.cfg["additional_apps"][self.echo]
+        entry["deployments"]["aws-dev"] = folder
+        entry["publish"]["manifest"] = filename
+        new = app_release.release_target(self.cfg, self.echo)
+        (self.root / new).parent.mkdir(parents=True, exist_ok=True)
+        if copy:
+            (self.root / new).write_bytes((self.root / self.workload).read_bytes())
+        else:
+            git("mv", self.workload, new)
+        if edit:
+            (self.root / new).write_text(self.manifest(self.new, 7))
+        git("add", "--", new)
+        self.workload = new
+        self.base = self.commit(self.descriptor, self.registration())
+
+    def test_move_merge_and_filename_change_keep_previous_and_pinned_rollback(self):
+        self.register()
+        original = self.workload
+        stale = self.plan(self.echo)
+        git("checkout", "-qb", "move")
+        self.move("kustomize")
+        side_commit = self.base
+        git("checkout", "-q", "main")
+        git("merge", "--no-ff", "-qm", "merge move", "move")
+        self.base = git("rev-parse", "HEAD")
+        self.assertEqual(self.plan(self.echo).current, self.base)
+        with self.assertRaises(Rejected):
+            self.plan(self.echo, side_commit)
+        self.move("kustomize", "api.yaml")
+        self.base = self.commit(self.workload, self.manifest(self.new, 8))
+        plan = self.plan(self.echo)
+        self.assertEqual(plan, self.plan(self.echo, self.initial[:10]))
+        self.assertEqual(plan.historical_path, original)
+        self.assertEqual(plan.path, self.workload)
+        self.assertEqual(plan.content, self.manifest(self.old, 8))
+        head = self.commit(plan.path, plan.content)
+        self.assertEqual(self.gate(plan, head), 0)
+        self.assertEqual(self.gate(stale, head), 1)
+
+    def test_catalog_move_and_new_release_select_latest_distinct_digest(self):
+        self.register(central=True)
+        self.move("custom/deploy")
+        move = self.base
+        self.base = self.commit(self.workload, self.manifest("sha256:" + "3" * 64, 4))
+        self.assertEqual(self.plan(self.echo).selected, move)
+        self.assertEqual(self.plan(self.echo, self.initial).content, self.manifest(self.old, 4))
+
+    def test_copy_does_not_inherit_old_releases(self):
+        self.register()
+        self.move("kustomize", copy=True)
+        with self.assertRaisesRegex(Rejected, "No earlier"):
+            self.plan(self.echo)
+
+    def test_move_with_edits_does_not_inherit_old_releases(self):
+        self.register()
+        self.move("kustomize", edit=True)
+        with self.assertRaisesRegex(Rejected, "No earlier"):
+            self.plan(self.echo, self.initial)
+
+    def test_recreated_path_starts_new_history(self):
+        self.register()
+        git("rm", self.workload)
+        git("commit", "-qm", "retire")
+        (self.root / self.workload).parent.mkdir(exist_ok=True)
+        self.base = self.commit(self.workload, self.manifest(self.new, 4))
+        with self.assertRaisesRegex(Rejected, "No earlier"):
+            self.plan(self.echo)
+
+    def test_move_from_unregistered_file_cannot_import_its_history(self):
+        self.register()
+        self.commit(self.descriptor, json.dumps({"deployments": {"aws-dev": "deploy"}}))
+        self.move("kustomize")
+        with self.assertRaisesRegex(Rejected, "No earlier"):
+            self.plan(self.echo)
+
     def test_echo_restores_only_image_and_allows_unrelated_updates(self):
         plan = self.plan(self.echo)
         self.assertEqual(plan.selected, self.initial)

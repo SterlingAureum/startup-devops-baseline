@@ -66,7 +66,7 @@ def field(node, key):
     raise Rejected(f"Missing {key} in release manifest")
 
 
-def replace_image(content, app, image):
+def deployment_image(content, app):
     # Use YAML source marks so unrelated resources, quoting and comments survive.
     documents = list(yaml.load_all(content, Loader=UniqueLoader))
     nodes = list(yaml.compose_all(content))
@@ -88,6 +88,12 @@ def replace_image(content, app, image):
     token = content[start:end]
     if token not in (old, "'" + old + "'", '"' + old + '"'):
         raise Rejected(f"{app}: use a literal image value on the target container")
+    return documents, old, start, end
+
+
+def replace_image(content, app, image):
+    documents, old, start, end = deployment_image(content, app)
+    token = content[start:end]
     updated = content[:start] + token.replace(old, image) + content[end:]
     # Reparse independent expected values so anchors cannot update two workloads.
     for doc in documents:
@@ -299,12 +305,17 @@ def propose_dev(app, env, target, source, base, image, policy):
         git("push", f"--force-with-lease={ref}:{old}", "origin", f"{head}:{ref}")
         check_main(base)
     body = f"Deploy {app} to {env}.\n\nImage: `{image}`\n\nChecked source: `{source}`"
-    if pr:
-        url = pr["html_url"]
-        gh("api", "--method", "PATCH", f"repos/{repository}/pulls/{pr['number']}", "-f", f"body={body}")
-    else:
-        url = gh("pr", "create", "--repo", repository, "--base", "main", "--head", branch,
-                 "--title", title, "--body", body)
+    try:
+        if pr:
+            url = pr["html_url"]
+            gh("api", "--method", "PATCH", f"repos/{repository}/pulls/{pr['number']}", "-f", f"body={body}")
+        else:
+            url = gh("pr", "create", "--repo", repository, "--base", "main", "--head", branch,
+                     "--title", title, "--body", body)
+    except (OSError, subprocess.CalledProcessError):
+        summary(f"Branch {branch} pushed at {head}. Check the PR and token permissions, "
+                "then rerun only this proposal job to reuse the published image.")
+        raise
     summary(f"Dev release: {app} -> {env} | source={source} | image={image} | head={head}")
     merge_policy(url, head, policy)
 

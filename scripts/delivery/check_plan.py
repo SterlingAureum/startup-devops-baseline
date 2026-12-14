@@ -33,7 +33,7 @@ def record(outputs, env):
         "additional_tasks": json.loads(outputs["additional_tasks"]),
         "render_environments": json.loads(outputs["environments"]),
         "push_runtime_targets": runtime if event == "push" and on_main else [],
-        "propose_test_on_verified_dev": event == "push" and on_main and flag(outputs, "dev_release_changed"),
+        "propose_test_on_verified_dev": event == "push" and on_main and flag(outputs, "propose_test"),
         "publish_apps": json.loads(outputs["publish_apps"]) if on_main and event in ("push", "workflow_dispatch") else [],
         "publish_image": on_main and (automatic or requested),
     }

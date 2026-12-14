@@ -182,6 +182,15 @@ spec:
         self.assertEqual(self.publish(self.first, 3), pushed)
         self.assertEqual(len(self.pulls), 1)
 
+    def test_closed_digest_pr_retries_with_original_image_attempt(self):
+        for app in ("echo", "demo-api"):
+            head = self.publish(self.first, 3, app)
+            branch = f"delivery/apps/{app}/aws-dev"
+            del self.pulls[branch]
+            with patch.dict(os.environ, GITHUB_RUN_ATTEMPT="2", PUBLISH_ATTEMPT="1"):
+                self.assertEqual(self.publish(self.first, 3, app), head)
+            self.assertIn(branch, self.pulls)
+
     def test_merged_update_branch_allows_next_release(self):
         head = self.publish(self.first, 3)
         base = self.advance("unrelated", "new")

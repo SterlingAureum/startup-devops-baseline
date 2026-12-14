@@ -17,6 +17,7 @@ from app_release import merge_policy, propose_dev, stale_build, summary
 from common import (COMMIT, DIGEST, IDENTITY_FIELDS, ROOT, Rejected, UniqueLoader, config, emit_output,
                     fingerprint, git, identity, load_yaml, promotion_chain, promotion_source, release, repo_path, run)
 from gitops import render_environment
+from runtime_plan import runtime_plan
 from verification import require_pass, verified_report
 
 
@@ -338,6 +339,10 @@ def main():
     render.add_argument("--environment", required=True)
     bindings = sub.add_parser("bindings", help="Inspect registered apps across rendered GitOps roots")
     bindings.add_argument("--base-dir", type=Path, help="Compare with a PR base checkout")
+    plan = sub.add_parser("runtime-plan", help="Show expected workloads from GitOps without cluster access")
+    plan.add_argument("--app", help="Registered application name")
+    plan.add_argument("--environment", help="Consuming delivery environment")
+    plan.add_argument("--profile", help="Exact root source path, e.g. clusters/aws/profiles/dev-alb-http")
     sub.add_parser("platform")
     extra = sub.add_parser("check-additional-app")
     extra.add_argument("--app", required=True)
@@ -396,6 +401,8 @@ def main():
             print(f"PASS: rendered application for {args.environment}")
         elif args.command == "bindings":
             report_bindings(cfg, args.base_dir)
+        elif args.command == "runtime-plan":
+            print(json.dumps(runtime_plan(cfg, args.app, args.environment, args.profile), indent=2))
         elif args.command == "platform":
             platform_check()
         elif args.command == "check-additional-app":

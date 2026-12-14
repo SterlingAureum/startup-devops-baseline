@@ -39,6 +39,46 @@ for each entry in the example inventory. Mixed diffs also run the checks
 selected by the other changed paths. Workflow names and required check names
 are unchanged by the lifecycle entrypoint split.
 
+### Inspect expected workloads offline
+
+From a Git checkout with PyYAML, Helm and kubectl installed, run:
+
+```bash
+python3 scripts/delivery/flow.py runtime-plan
+python3 scripts/delivery/flow.py runtime-plan --app demo-api --environment local
+python3 scripts/delivery/flow.py runtime-plan --environment aws-dev \
+  --profile clusters/aws/profiles/dev-alb-http
+```
+
+The command renders the checked-out files locally. It makes no cluster queries,
+creates no resources and requests no image publication or promotion. Use
+`bindings` to compare registrations with a PR base. Use `runtime-plan` to see
+the expected workload and image for each matching child Application.
+
+- `registered_apps` lists the entire catalog, including apps awaiting attachment.
+  `targets` contains only matching bindings. A requested app with no matching
+  binding exits nonzero. Use the full root source path for `--profile`.
+- `environment` is the consumer. A single environment can have several alternative
+  profiles, including temporary database preparation roots. Listing a profile
+  does not imply that a cluster exists or that the profile is active.
+- `publish_target` identifies the dev publisher writing the selected input.
+  A local child can share the dev manifest. An independent test release or
+  a Helm chart using local defaults has no direct dev publisher.
+- `gitops_revision` is the clean checkout SHA. It is null for pending edits,
+  untracked files or a changing HEAD. Write redirected output outside the
+  checkout. `target_revision` is the Git ref declared in the source.
+  `source_commit` identifies the image source when supplied by the standard
+  chart. It is null for additional apps.
+- `image.reference` is the exact rendered container reference. A tag-only
+  local Helm image has a null digest. The standard adapter accepts one
+  Deployment or Rollout. Additional apps require one Deployment. On a
+  published path, its name, container and effective image must match the
+  registered manifest. A different Kustomize image override fails inspection.
+
+For a pinned local deployment, inspect the corresponding checkout. Local CLI
+overrides and live Pod image IDs require separate runtime checks. This JSON
+cannot be used as a passing promotion report.
+
 ### Concurrent dev releases
 
 Both delivery adapters maintain one dev PR per app and environment on

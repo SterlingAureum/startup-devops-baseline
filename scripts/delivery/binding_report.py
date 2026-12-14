@@ -10,18 +10,23 @@ from common import ROOT, Rejected, application_entries, repo_path
 from gitops import render_parent
 
 
-def parents(cfg, tree=None):
+def parent_specs(cfg):
+    """Yield the catalog root manifest, optional transition path and database mode."""
     for target, env in cfg["environments"].items():
-        manifests = [env["root_manifest"], *env.get("database_profiles", {}).values()]
+        yield target, env["root_manifest"], None, None
+        for mode, manifest in env.get("database_profiles", {}).items():
+            yield target, manifest, None, mode
         if env.get("personal_http_root"):
-            manifests.append(env["personal_http_root"])
-        for manifest in manifests:
-            yield target, *render_parent(cfg, target, manifest, tree=tree)
+            yield target, env["personal_http_root"], None, "none"
         # The CLI switches the overlay source during database preparation.
         for folder in env["cluster_paths"]:
             if folder.rstrip("/").endswith("-prepare-database"):
-                yield target, *render_parent(cfg, target, env["root_manifest"], tree=tree,
-                                             transition=folder.rstrip("/"))
+                yield target, env["root_manifest"], folder.rstrip("/"), "none"
+
+
+def parents(cfg, tree=None):
+    for target, manifest, transition, _ in parent_specs(cfg):
+        yield target, *render_parent(cfg, target, manifest, tree=tree, transition=transition)
 
 
 def previous_bindings(tree):

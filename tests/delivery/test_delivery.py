@@ -479,6 +479,7 @@ class PromotionTests(unittest.TestCase):
             return subprocess.CompletedProcess(args, 0, stdout="https://example.invalid/pr/21")
 
         with patch.dict(os.environ, env), patch.object(flow, "config", return_value=self.cfg), \
+                patch.object(flow, "merge_policy") as merge_policy, \
                 patch.object(flow, "render_environment", return_value=""), patch.object(flow, "run", side_effect=github):
             with self.assertRaises(subprocess.CalledProcessError):
                 flow.create_pr(args, self.cfg)
@@ -490,6 +491,10 @@ class PromotionTests(unittest.TestCase):
             with patch.object(flow, "verified_report", return_value=self.report) as inspect:
                 flow.create_pr(args, self.cfg)
             inspect.assert_called_once_with("team/app", "123", "1", "aws-dev")
+            self.assertEqual(merge_policy.call_count, 2)
+            for call in merge_policy.call_args_list:
+                self.assertEqual(call.args[0], "https://example.invalid/pr/21")
+                self.assertEqual(call.args[2], "manual")
             self.assertEqual(len(created), 2)
             with patch.object(flow, "verified_report", side_effect=common.Rejected("expired")), \
                     self.assertRaisesRegex(common.Rejected, "stale PR"):

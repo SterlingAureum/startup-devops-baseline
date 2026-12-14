@@ -110,12 +110,15 @@ class AppBindingsTests(unittest.TestCase):
         catalog = self.tree / "delivery/standard/config.json"
         catalog.parent.mkdir(parents=True)
         catalog.write_text(json.dumps(cfg))
+        summary = self.tree / "summary.md"
         with patch.object(common, "ROOT", self.tree), patch.object(binding_report, "ROOT", self.tree), \
-                patch.object(gitops, "ROOT", self.tree), patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}), \
+                patch.object(gitops, "ROOT", self.tree), patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary)}), \
                 redirect_stdout(io.StringIO()):
             report = binding_report.report_bindings(cfg)
             self.assertEqual(report["bindings"][0]["images"], [image])
             self.assertEqual(report["registrations"][0]["consumers"], [self.profile])
+            self.assertIn("| App | Registered target |", summary.read_text())
+            self.assertIn(f"<code>{self.profile}</code>", summary.read_text())
             with tempfile.TemporaryDirectory() as base:
                 shutil.copytree(self.tree, base, dirs_exist_ok=True)
                 self.child["spec"]["source"]["path"] = "apps/weather/missing"
@@ -126,3 +129,5 @@ class AppBindingsTests(unittest.TestCase):
                 report = binding_report.report_bindings(cfg, Path(base))
                 self.assertEqual(report["registrations"][0]["consumers"], [])
                 self.assertEqual(report["removed"][0]["application"], "weather-aws-dev")
+                self.assertIn("Review removed GitOps bindings", summary.read_text())
+                self.assertIn("<code>weather-aws-dev</code>", summary.read_text())

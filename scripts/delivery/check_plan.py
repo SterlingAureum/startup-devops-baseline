@@ -1,5 +1,6 @@
 """Serialize the checked route and consume it from an exact trusted checks run."""
 import argparse
+from html import escape
 import json
 import os
 from pathlib import Path
@@ -58,6 +59,44 @@ def publish_intent(plan, parent, repository):
     return plan["publish_image"]
 
 
+def code(value):
+    return "<code>" + escape(" ".join(value.splitlines())).replace("`", "&#96;") + "</code>"
+
+
+def publication_summary(plan):
+    apps = [plan["application_id"]] if plan["publish_image"] else []
+    apps.extend(plan.get("publish_apps", []))
+    requested = ", ".join(map(code, apps)) or "none"
+    return f"Image publication requested: {requested}."
+
+
+def write_summary(stream, plan, results):
+    print("### Checked delivery plan\n", file=stream)
+    passed = [code(job) for job, result in results.items() if result.get("result") == "success"]
+    pr = re.fullmatch(r"refs/pull/([0-9]+)/merge", plan["ref"])
+    if plan["event"] == "pull_request" and pr:
+        server = os.getenv("GITHUB_SERVER_URL", "https://github.com")
+        print(f"- [PR #{pr[1]}]({server}/{plan['repository']}/pull/{pr[1]}) (merge preview)", file=stream)
+    else:
+        print(f"- Event: {code(plan['event'])} on {code(plan['ref'])}", file=stream)
+    if passed:
+        print("- Passed jobs: " + ", ".join(passed), file=stream)
+    if plan["routed_checks"]["tests"]:
+        print("- Standard app checks: " + code(plan["application_id"]), file=stream)
+    if plan["render_environments"]:
+        print("- Environment renders: " + ", ".join(map(code, plan["render_environments"])), file=stream)
+    for task in plan["additional_tasks"]:
+        if "environment" in task:
+            check = "deployment checks for " + code(task["environment"])
+        else:
+            scan = plan["event"] == "pull_request" and task.get("scan_image")
+            check = "source and image scan" if scan else "source"
+        print(f"- Additional app: {code(task['app'])} ({check})", file=stream)
+    print("- " + publication_summary(plan), file=stream)
+    print("\n<details><summary>Plan JSON (application_id identifies the standard app)</summary>\n", file=stream)
+    print("```json\n" + json.dumps(plan, indent=2) + "\n```\n\n</details>", file=stream)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["record", "consume"])
@@ -75,13 +114,14 @@ def main():
             print("application=" + json.dumps(publish), file=stream)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
             print(f"Consumed checks plan from run {parent['id']}, attempt {parent['run_attempt']}. "
-                  f"Checked revision: `{parent['head_sha']}`. Publish requested: `{publish}`.", file=stream)
+                  f"Checked revision: `{parent['head_sha']}`. " + publication_summary(plan), file=stream)
         return
-    plan = record(json.loads(os.environ["RESULTS"])["route"]["outputs"], os.environ)
+    results = json.loads(os.environ["RESULTS"])
+    plan = record(results["route"]["outputs"], os.environ)
     content = json.dumps(plan, indent=2)
     args.file.write_text(content + "\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
-        print("### Checked delivery plan\n\n```json\n" + content + "\n```", file=stream)
+        write_summary(stream, plan, results)
 
 
 if __name__ == "__main__":

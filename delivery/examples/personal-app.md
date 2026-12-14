@@ -11,8 +11,9 @@ serves HTTP on container port 8080. Run them from the fork root.
 | Standard app in `delivery/standard/config.json` | Helm chart in `application.chart` | `environments.aws-dev.release` stores the digest, version and publication metadata. |
 | Additional app in `apps/<app>/delivery.json` | Kustomize directory in `deployments.aws-dev` | `publish.manifest` defaults to `workload.yaml` inside that directory. The publisher edits the literal image on the matching Deployment and container. |
 
-The directory name `deploy` is configurable. The additional app publisher
-requires a Kustomize deployment even if your chart can run directly in Argo CD.
+Use `helm/` for charts and `kustomize/` for Kustomize inputs in new apps.
+Existing `deploy/` and custom directories still work. The delivery configuration
+selects the directory. The additional app publisher requires Kustomize.
 Each consumer profile in the bindings table reads the same directory at its
 configured revision. Use separate paths for independently versioned deployments.
 The checked plan lists the jobs for this change. Its JSON `application_id`
@@ -22,7 +23,7 @@ identifies the standard app. Check `additional_tasks` for your app and
 ## Register checks
 
 1. Put the source and Dockerfile under `apps/echo-api/`. Put the self-contained
-   Kustomize deployment under `apps/echo-api/deploy/`. Include a Deployment
+   Kustomize deployment under `apps/echo-api/kustomize/`. Include a Deployment
    and a container named echo-api. Use a pinned image in the initial manifest.
    If this is a new app with no image yet, use the standard demo's current
    pinned image to seed the manifest in Git. Keep this new Application out of
@@ -77,7 +78,7 @@ identifies the standard app. Check `additional_tasks` for your app and
    entry in the same PR when migrating. A duplicate names both files in CI.
 
 3. Set your Argo CD Application's source to the fork, main, and
-   `apps/echo-api/deploy`. Include the Application in your active environment
+   `apps/echo-api/kustomize`. Include the Application in your active environment
    root when ready to deploy. For a seeded app, do this after the first digest PR merges. The Application selects the deployment
    destination. The descriptor tells CI what to check and publish.
 
@@ -99,7 +100,8 @@ python3 scripts/delivery/flow.py bindings
   A local and an AWS child can share one folder. A change reaches each
   cluster when it reconciles a revision containing that change.
 - On pull requests CI compares the proposed tree with the base. Review
-  `removed` before merging, especially when Argo CD pruning is enabled.
+  `path_changes` for an existing child pointing to a different directory and
+  `removed` for detached children. Check for pruning in both cases.
   To compare locally, add `--base-dir /path/to/base-checkout`.
 
 Use a plain single-source Kustomize Application in the root's repository
@@ -117,7 +119,7 @@ from the report. The example requires only the personal HTTP profile.
 ```json
 {
   "source_check": ["docker", "build", "."],
-  "deployments": {"aws-dev": "deploy"},
+  "deployments": {"aws-dev": "kustomize"},
   "publish": {"environment": "aws-dev", "merge_policy": "manual"},
   "required_profiles": ["clusters/aws/profiles/dev-alb-http"]
 }
@@ -128,6 +130,16 @@ required child, an unknown required profile or an invalid binding fails
 the existing quality gate. AWS preflight shows `additional_bindings`
 for its selected profile. Local preflight with `--check-inputs` verifies
 the fetched revision.
+
+## Rename an existing deployment directory
+
+For example, run `git mv apps/echo-api/deploy apps/echo-api/kustomize`.
+In the same PR, update `deployments.aws-dev` and every consuming Application's
+`spec.source.path`, including the local template when it shares the directory.
+Keep the release manifest byte-for-byte identical. Make image and workload
+changes in a later PR. For a file rename, also update `publish.manifest` and
+the Kustomization resources. Compare the rendered output before and after the
+move. Check the bindings and preview a rollback after merging.
 
 ## Publish to dev
 

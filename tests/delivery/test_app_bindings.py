@@ -121,6 +121,16 @@ class AppBindingsTests(unittest.TestCase):
             self.assertIn(f"<code>{self.profile}</code>", summary.read_text())
             with tempfile.TemporaryDirectory() as base:
                 shutil.copytree(self.tree, base, dirs_exist_ok=True)
+                self.folder.rename(self.tree / "apps/weather/kustomize")
+                self.entry["deployments"]["aws-dev"] = "kustomize"
+                self.child["spec"]["source"]["path"] = "apps/weather/kustomize"
+                (folder / "child.yaml").write_text(yaml.safe_dump(self.child))
+                moved = binding_report.report_bindings(cfg, Path(base))
+                self.assertEqual(moved["removed"], [])
+                self.assertEqual(moved["path_changes"][0]["previous_path"], "apps/weather/deploy")
+                self.assertEqual(moved["path_changes"][0]["path"], "apps/weather/kustomize")
+                self.assertIn("Changed GitOps source paths", summary.read_text())
+                self.assertNotIn("Review removed GitOps bindings", summary.read_text())
                 self.child["spec"]["source"]["path"] = "apps/weather/missing"
                 (folder / "child.yaml").write_text(yaml.safe_dump(self.child))
                 with self.assertRaisesRegex(common.Rejected, "weather.*missing"):

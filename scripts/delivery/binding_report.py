@@ -59,8 +59,16 @@ def cell(value):
     return f"<code>{text}</code>"
 
 
-def write_summary(stream, registrations, removed):
+def write_summary(stream, registrations, removed, path_changes):
     print("### Additional app bindings\n", file=stream)
+    if path_changes:
+        print("**Changed GitOps source paths. Review the rendered resources and pruning.**\n", file=stream)
+        print("| App | Consumer | Profile | Application | Previous directory | New directory |", file=stream)
+        print("| --- | --- | --- | --- | --- | --- |", file=stream)
+        for row in path_changes:
+            fields = [row[key] for key in ("app", "consumer", "profile", "application", "previous_path", "path")]
+            print("| " + " | ".join(map(cell, fields)) + " |", file=stream)
+        print(file=stream)
     if removed:
         print("**Review removed GitOps bindings and Argo CD pruning.**\n", file=stream)
         print("| App | Consumer | Profile | Application | Deployment directory |", file=stream)
@@ -85,7 +93,7 @@ def report_bindings(cfg, base_dir=None):
     additional_apps.app_roots(cfg)
     entries = cfg["additional_apps"]
     rows = []
-    active = set()
+    active = {}
     profiles = set()
     standard = {}
     images = {}
@@ -103,7 +111,7 @@ def report_bindings(cfg, base_dir=None):
             key = (path, match["namespace"])
             if key not in images:
                 images[key] = deployment_images(*key)
-            active.add((target, profile, app, match["application"], path))
+            active[target, profile, app, match["application"]] = path
             rows.append({"app": app, "consumer": target, "profile": profile, **match,
                          "revision": source["targetRevision"], "images": images[key]})
 
@@ -122,11 +130,18 @@ def report_bindings(cfg, base_dir=None):
             registrations.append({"app": app, "target": target, "path": path, "publish_manifest": manifest,
                                   "consumers": consumers})
     before = previous_bindings(base_dir.resolve()) if base_dir else set()
-    removed = [{"consumer": target, "profile": profile, "app": app, "application": name, "path": path}
-               for target, profile, app, name, path in sorted(before - active)]
-    report = {"standard": standard, "registrations": registrations, "bindings": rows, "removed": removed}
+    removed, path_changes = [], []
+    for target, profile, app, name, path in sorted(before):
+        current = active.get((target, profile, app, name))
+        row = {"consumer": target, "profile": profile, "app": app, "application": name}
+        if current is None:
+            removed.append({**row, "path": path})
+        elif current != path:
+            path_changes.append({**row, "previous_path": path, "path": current})
+    report = {"standard": standard, "registrations": registrations, "bindings": rows,
+              "removed": removed, "path_changes": path_changes}
     print(json.dumps(report, indent=2))
     if (removed or registrations) and os.getenv("GITHUB_STEP_SUMMARY"):
         with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as stream:
-            write_summary(stream, registrations, removed)
+            write_summary(stream, registrations, removed, path_changes)
     return report

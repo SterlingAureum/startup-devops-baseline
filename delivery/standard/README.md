@@ -82,16 +82,24 @@ can be reused directly.
 
 On main, select **Actions > delivery rollback > Run workflow**. Enter the
 registered app name, leave `target` at `previous` and keep `create_pr` off.
-This reads the first-parent history of the app's current dev release path.
+This reads the first-parent history of the app's dev release on main.
 The summary shows the current and previous distinct images and a main
 commit containing the selected release. For another target, use a main
 commit which changed that file. For example, in a fork with echo-api:
 
 ```bash
 git fetch origin main
-git log --first-parent --oneline origin/main -- apps/echo-api/deploy/workload.yaml
+git log --first-parent --oneline origin/main -- apps/echo-api/kustomize/workload.yaml apps/echo-api/deploy/workload.yaml
 git log --first-parent --oneline origin/main -- apps/demo-api/helm/values/releases/aws-dev.yaml
 ```
+
+For additional apps, rollback follows exact file moves across directories
+or filenames when both revisions register the same app and dev target.
+Move the file and update its registration together. A copy, a delete followed
+by a later re-add, or a move with content edits starts a new history.
+The preview identifies both paths. Only the current manifest receives the
+historical digest. Preview again after a move and close stale proposals.
+The standard Helm release still uses its configured release path.
 
 Use the release commit from the summary as `target` and enable `create_pr`.
 This needs the existing DELIVERY_PR_TOKEN. Creation checks GHCR availability

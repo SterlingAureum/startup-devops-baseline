@@ -88,12 +88,17 @@ def render_parent(cfg, environment, manifest, *, tree=None, transition=None):
 
 
 def render_root(cfg, environment, manifest, database_mode=None):
+    root, children = render_parent(cfg, environment, manifest)
+    resolve_bindings(cfg, environment, root, children, ROOT)
+    return render_standard(cfg, environment, root, children, database_mode)[0]
+
+
+def render_standard(cfg, environment, root, children, database_mode=None):
+    """Keep the effective child and validated workload alongside the rendered chart."""
     env = cfg["environments"][environment]
     app = cfg["application"]
-    root, children = render_parent(cfg, environment, manifest)
     src = source(root)
     repo = src["repoURL"]
-    resolve_bindings(cfg, environment, root, children, ROOT)
     matches = [doc for doc in children if doc["metadata"]["name"] == env["application"]
                and doc["metadata"].get("namespace") == root["spec"]["destination"]["namespace"]]
     if len(matches) != 1:
@@ -111,7 +116,10 @@ def render_root(cfg, environment, manifest, database_mode=None):
     workload = validate(list(yaml.load_all(text, Loader=UniqueLoader)), environment, app["namespace"],
                         app["metrics_required"], app["environment_annotation"])
     if database_mode == "none":
-        container = next(c for c in workload["spec"]["template"]["spec"]["containers"] if c["name"] == app["container"])
+        containers = [c for c in workload["spec"]["template"]["spec"]["containers"] if c["name"] == app["container"]]
+        if len(containers) != 1:
+            raise Rejected(f"{environment}: expected one standard application container")
+        container = containers[0]
         settings = {row["name"]: row for row in container.get("env", [])}
         if settings.get("DATABASE_ENABLED", {}).get("value") != "false" or "DATABASE_URL" in settings:
             raise Rejected(f"{environment}: database-free profile still depends on database credentials")
@@ -129,4 +137,4 @@ def render_root(cfg, environment, manifest, database_mode=None):
         if (images != [expected["image"]["repository"] + "@" + expected["image"]["digest"]]
                 or any(annotations.get("platform.startup.dev/" + key) != val for key, val in fields.items())):
             raise Rejected(f"{environment}: effective workload identity differs from release file")
-    return text
+    return text, child, workload

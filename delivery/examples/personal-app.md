@@ -131,6 +131,23 @@ the existing quality gate. AWS preflight shows `additional_bindings`
 for its selected profile. Local preflight with `--check-inputs` verifies
 the fetched revision.
 
+## Inspect the expected runtime image
+
+After attaching the app, list its consumers or select a specific profile:
+
+```bash
+python3 scripts/delivery/flow.py runtime-plan --app echo-api
+python3 scripts/delivery/flow.py runtime-plan --app echo-api --environment aws-dev \
+  --profile clusters/aws/profiles/dev-alb-http
+```
+
+If local and HTTP dev share the dev manifest, expect two rows in the first
+command. Both have `publish_target: aws-dev`. Compare the Application names,
+source paths and image digests. An app that has only been registered has no
+runtime target until a root includes its child. See the
+[offline runtime plan](../standard/README.md#inspect-expected-workloads-offline)
+for the supported workloads and revision fields.
+
 ## Rename an existing deployment directory
 
 For example, run `git mv apps/echo-api/deploy apps/echo-api/kustomize`.

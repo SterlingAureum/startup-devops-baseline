@@ -148,10 +148,18 @@ runtime target until a root includes its child. See the
 [offline runtime plan](../standard/README.md#inspect-expected-workloads-offline)
 for the supported workloads and revision fields.
 
-After deployment, run the [read-only workload check](../standard/README.md#verify-a-running-workload)
-from the GitOps checkout at the deployed revision. Use `--app echo-api`
-and the consuming environment, including `--environment local` when the
-local cluster shares the AWS dev manifest.
+After deployment, use a clean GitOps checkout at the deployed revision.
+The [inventory CLI](../../docs/operations/runtime-checks.md#verify-applications-from-the-inventory)
+uses the consuming environment, even when local shares the AWS dev manifest.
+
+```bash
+python3 scripts/ops/cli.py verify --env local --app echo-api --http
+```
+
+The CLI discovers the HTTP readiness path and Service from the rendered
+resources. No extra settings are needed in `delivery.json`. Omit `--http`
+for workload and image checks alone. Use `--all-apps` in place of
+`--app echo-api` to check all apps bound to the selected profile.
 
 If your echo service exposes a JSON readiness response with `status=ok`
 and a Prometheus counter, try the [optional HTTP checks](../standard/README.md#optional-http-and-metric-checks).
@@ -163,23 +171,6 @@ python3 scripts/delivery/runtime_verify.py --app echo-api --environment local \
   --context kind-startup-devops-baseline --timeout 120 \
   --http --expect-json status=ok --metric echo_api_http_requests_total
 ```
-
-For repeat checks, put the assertions in the app's existing `delivery.json`.
-Merge this field alongside its source, deployment and publication settings.
-
-```json
-{
-  "http_check": {
-    "expect_json": "status=ok",
-    "metric": "echo_api_http_requests_total"
-  }
-}
-```
-
-After merging, run `python3 scripts/ops/cli.py verify --env local --app echo-api --http`.
-A fork without the optional field checks HTTP readiness alone with this command.
-The [inventory entrypoint](../../docs/operations/runtime-checks.md#verify-applications-from-the-inventory)
-also checks all bound apps together with `--all-apps`.
 
 ## Rename an existing deployment directory
 

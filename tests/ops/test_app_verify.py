@@ -82,7 +82,7 @@ class AppVerificationTests(unittest.TestCase):
             _, target, timeout = verify.call_args.args
             self.assertEqual(timeout, 23)
             self.assertEqual(target["expected_refs"], {"main"})
-            self.assertEqual(target["http_checks"], {"expected": "status=ready", "metric": "demo_api_http_requests_total"})
+            self.assertEqual(target["http_checks"], {"expected": None, "metric": None})
             self.assertEqual(report["gitops_revision"], self.rev)
             self.assertEqual(report["result"], "passed")
             with self.assertRaises(Rejected):
@@ -90,7 +90,7 @@ class AppVerificationTests(unittest.TestCase):
 
     def test_all_checks_share_a_plan_and_report_failure_without_skipping_next_app(self):
         cfg = app_verify.config()
-        cfg["additional_apps"]["weather"] = {"http_check": {"expect_json": "status=ok"}}
+        cfg["additional_apps"]["weather"] = {}
         self.plan["targets"].append(dict(self.row, app="weather", argocd_application="weather"))
         with patch.object(app_verify, "config", return_value=cfg), \
                 patch.object(runtime_verify, "runtime_plan", return_value=self.plan) as plan, \
@@ -108,7 +108,8 @@ class AppVerificationTests(unittest.TestCase):
             verify.side_effect = [{"target_revision": "main"}, {"target_revision": "HEAD"}]
             report = self.call("--all-apps", "--http", code=1)
             self.assertIn("tracking ref changed", report["reason"])
-            self.assertEqual(verify.call_args.args[1]["http_checks"]["expected"], "status=ok")
+            for call in verify.call_args_list[-2:]:
+                self.assertEqual(call.args[1]["http_checks"], {"expected": None, "metric": None})
 
     def test_dirty_empty_and_unsupported_http_fail_before_connection(self):
         with patch.object(app_verify, "connection") as conn, \
@@ -128,11 +129,13 @@ class AppVerificationTests(unittest.TestCase):
             with self.assertRaisesRegex(OpsError, "SHA differs"):
                 app_verify.targets(cfg, self.row, "demo-api", "b" * 40, False)
 
-    def test_only_supported_check_fields_are_accepted(self):
-        cfg = app_verify.config()
-        for value in ({"url": "http://example.invalid"}, {"metric": False}, {"expect_json": None}, []):
-            with patch.dict(cfg["application"], http_check=value), self.assertRaises(OpsError):
-                app_verify.checks(cfg, "demo-api")
+    def test_http_readiness_does_not_require_a_service_monitor(self):
+        self.row["http"] = {"service": "demo-api-stable", "path": "/ready", "metrics_path": None}
+        with patch.object(runtime_verify, "runtime_plan", return_value=self.plan), \
+                patch.object(runtime_verify, "git", return_value=(ROOT / self.row["root_manifest"]).read_text()):
+            target, = app_verify.targets(app_verify.config(), self.row, "demo-api", None, True)
+        self.assertEqual(target["http"]["path"], "/ready")
+        self.assertEqual(target["http_checks"], {"expected": None, "metric": None})
 
     def test_aws_dry_run_uses_tfvars_profile_without_cloud_or_terraform_calls(self):
         with patch.object(subprocess, "run") as run:

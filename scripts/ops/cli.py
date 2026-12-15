@@ -62,7 +62,7 @@ def parser():
     apps = value.add_mutually_exclusive_group()
     apps.add_argument("--app", help="verify: check one application at the clean checkout SHA")
     apps.add_argument("--all-apps", action="store_true", help="verify: check every app bound to the selected profile")
-    value.add_argument("--http", action="store_true", help="verify: include readiness and declared HTTP checks for selected apps")
+    value.add_argument("--http", action="store_true", help="verify: probe each selected app's HTTP readiness path through its Service")
     value.add_argument("--timeout", type=int)
     value.add_argument("--http-port", type=int)
     value.add_argument("--https-port", type=int)

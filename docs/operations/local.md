@@ -204,8 +204,8 @@ to Python. It does not probe Services, HTTP routes, application versions or metr
 and does not prove business correctness or telemetry ingestion.
 
 For [application checks](runtime-checks.md#verify-applications-from-the-inventory),
-select `--app NAME` or `--all-apps` on verify. Add `--http` to include
-readiness and the app's declared expectations. These commands use the clean
+select `--app NAME` or `--all-apps` on verify. Add `--http` to probe each
+app's readiness path through its Service. These commands use the clean
 checkout SHA, so update the checkout after merging a release.
 
 The previous demo-api source-image and runtime path is now an optional example:

@@ -79,6 +79,66 @@ For a pinned local deployment, inspect the corresponding checkout. Local CLI
 overrides and live Pod image IDs require separate runtime checks. This JSON
 cannot be used as a passing promotion report.
 
+### Verify a running workload
+
+Use a clean checkout of the intended GitOps commit. The verifier renders
+the selected plan from that checkout and reads Kubernetes using an explicit
+kubeconfig file and context. It accepts no saved plan as input. Keep patches,
+reports and unrelated working files outside the checkout.
+
+For a local deployment, run this in the repository that owns the GitOps root.
+The example assumes the default kind cluster and a pinned GitOps deployment.
+
+```bash
+KCFG="$HOME/.kube/startup-devops-baseline/startup-devops-baseline.yaml"
+CTX=kind-startup-devops-baseline
+git rev-parse HEAD
+kubectl --kubeconfig "$KCFG" --context "$CTX" -n argocd \
+  get application startup-devops-root -o jsonpath='{.status.sync.revision}{"\n"}'
+python3 scripts/delivery/runtime_verify.py --app demo-api --environment local \
+  --kubeconfig "$KCFG" --context "$CTX" --timeout 90
+```
+
+If the local root is pinned to an older commit, inspect the intended revision
+before verifying. A pinned local image override that changes the rendered
+reference needs its own matching GitOps input. Tag-only images cannot pass
+this digest check.
+
+For a personal HTTP dev deployment with an additional app, set KCFG and CTX
+to the dedicated AWS kubeconfig path and context printed by the operator CLI.
+Use the actual root source path from the cluster.
+
+```bash
+python3 scripts/delivery/runtime_verify.py --app echo-api --environment aws-dev \
+  --profile clusters/aws/profiles/dev-alb-http --kubeconfig "$KCFG" --context "$CTX"
+```
+
+- Select a single app and consuming environment. If several profiles match,
+  pass the exact root path with `--profile`. The context selects the cluster.
+- Required access is get on both Argo CD Applications and the selected
+  Deployment or Rollout, plus list on ReplicaSets and Pods in its namespace.
+  The command reads Kubernetes resources only. It never changes a context,
+  syncs an app, advances a canary or creates a release.
+- Root and child must reconcile the checkout SHA and track the expected
+  resources. Only the selected child must be Healthy. Local sources must pin
+  the commit. Cloud sources must track the configured ref.
+- The controller must observe the generation and all desired replicas must be
+  updated, ready and available. Rollouts must be stable and unpaused.
+  The verifier uses matchLabels selectors, checks controller UIDs through
+  ReplicaSets, and verifies the target container of every active Pod.
+  Overlapping selectors and zero replicas cannot establish a passing result.
+- A published image may come from an external registry. The reference in the
+  Pod spec and the digest reported by the runtime must match the plan. When
+  an image index, platform manifest or image configuration has a different
+  digest, the command fails to confirm the image. It does not resolve registry
+  metadata. No app source checkout, HTTP endpoint or Prometheus is needed.
+- Default behavior is one sample. `--timeout` adds a retry window in seconds
+  for pending reconciliation. Individual API reads have their own timeouts.
+  Identity mismatches fail immediately. Rerun on a matching checkout if the
+  branch moves. JSON goes to stdout and progress to stderr. Exit zero means
+  the workload passed. The report cannot authorize promotion. The existing
+  delivery runtime workflow retains its receipt, HTTP and metrics requirements.
+
 ### Concurrent dev releases
 
 Both delivery adapters maintain one dev PR per app and environment on

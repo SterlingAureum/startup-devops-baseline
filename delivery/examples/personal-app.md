@@ -148,6 +148,11 @@ runtime target until a root includes its child. See the
 [offline runtime plan](../standard/README.md#inspect-expected-workloads-offline)
 for the supported workloads and revision fields.
 
+After deployment, run the [read-only workload check](../standard/README.md#verify-a-running-workload)
+from the GitOps checkout at the deployed revision. Use `--app echo-api`
+and the consuming environment, including `--environment local` when the
+local cluster shares the AWS dev manifest.
+
 ## Rename an existing deployment directory
 
 For example, run `git mv apps/echo-api/deploy apps/echo-api/kustomize`.

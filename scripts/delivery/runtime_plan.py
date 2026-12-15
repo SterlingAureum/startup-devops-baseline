@@ -127,7 +127,8 @@ def runtime_plan(cfg, app=None, environment=None, profile=None):
             raise Rejected(f"Ambiguous root profile: {env} {path}")
         profiles.add((env, path))
         try:
-            targets.extend(profile_targets(cfg, env, root, children, mode, app))
+            for target in profile_targets(cfg, env, root, children, mode, app):
+                targets.append({**target, "root_manifest": manifest})
         except Rejected as error:
             raise Rejected(f"{env} {path}: {error}") from error
     if not profiles:

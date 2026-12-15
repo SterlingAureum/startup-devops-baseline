@@ -24,8 +24,8 @@ and applications. Workload configuration stays in GitOps, not the CLI inventory.
 | `up` | Source/render preflight, create, install-argocd, deploy, verify |
 
 `--dry-run` validates configuration/arguments and prints phases. It invokes no
-tools, writes no files and does not prove network or runtime readiness. AWS
-entries support `show` only; even AWS lifecycle dry-runs are explicitly rejected.
+tools, writes no files and does not prove network or runtime readiness.
+For AWS commands use `scripts/ops/cli.py` with a personal dev or test entry.
 
 ## Inspect before changing an existing cluster
 
@@ -194,7 +194,7 @@ concurrent writers against the same shared config. Symlink targets are rejected.
 
 ## Verification scope and separate demo checks
 
-Lifecycle verify checks nodes, the pinned install's Argo controller workloads,
+With no app selector, verify checks nodes, the pinned install's Argo controller workloads,
 root/declared child source and destination, requested commit reconciliation,
 Synced/Healthy and active Application errors. A paused or unhealthy application
 cannot be accepted merely because its resources exist. The tool does not promote
@@ -202,6 +202,11 @@ Rollouts or change applications during verification. Direct child Applications
 come from the rendered root, so a new application's name need not be added
 to Python. It does not probe Services, HTTP routes, application versions or metrics,
 and does not prove business correctness or telemetry ingestion.
+
+For [application checks](runtime-checks.md#verify-applications-from-the-inventory),
+select `--app NAME` or `--all-apps` on verify. Add `--http` to include
+readiness and the app's declared expectations. These commands use the clean
+checkout SHA, so update the checkout after merging a release.
 
 The previous demo-api source-image and runtime path is now an optional example:
 
@@ -219,7 +224,7 @@ commit, HTTP or metrics check that fails ends verification immediately.
 Use lifecycle verify for registry images, whose source commit can differ from
 the GitOps revision. See [runtime check boundaries](runtime-checks.md).
 Old `local.py build` moves to `scripts/examples/demo_api.py build`; local.py
-up/deploy/verify now have lifecycle-only semantics. The optional example up is
+up, deploy and plain verify retain lifecycle-only semantics. The optional example up is
 the deliberate replacement for the old combined demo rehearsal.
 
 ## Destroy

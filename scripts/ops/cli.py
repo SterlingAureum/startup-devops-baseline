@@ -59,6 +59,10 @@ def parser():
     value.add_argument("--cluster")
     value.add_argument("--repo-url")
     value.add_argument("--revision", help="Track a pushed branch, HEAD or tag, or pin a full SHA. Verify defaults to the deployed ref")
+    apps = value.add_mutually_exclusive_group()
+    apps.add_argument("--app", help="verify: check one application at the clean checkout SHA")
+    apps.add_argument("--all-apps", action="store_true", help="verify: check every app bound to the selected profile")
+    value.add_argument("--http", action="store_true", help="verify: include readiness and declared HTTP checks for selected apps")
     value.add_argument("--timeout", type=int)
     value.add_argument("--http-port", type=int)
     value.add_argument("--https-port", type=int)
@@ -108,10 +112,12 @@ def configure(args, local_only=False):
             require(env["argocd"]["namespace"] == "argocd", "AWS root requires the argocd namespace")
         require(args.command == "show" or args.aws_target is not None,
                 "AWS preflight and lifecycle commands require a standard personal dev or test Terraform root")
-        require(args.command in ("show", "preflight", "plan", "create", "up", "deploy", "destroy", "state-bootstrap"),
-                "Supported AWS operations: show/preflight/plan/create/up/deploy/destroy on personal dev/test")
+        require(args.command in ("show", "preflight", "plan", "create", "up", "deploy", "destroy", "state-bootstrap")
+                or (args.command == "verify" and (args.app or args.all_apps)),
+                "Supported AWS operations: show/preflight/plan/create/up/deploy/destroy and verify --app/--all-apps on personal dev/test")
         require(args.confirm is None or args.command in ("create", "up", "destroy", "state-bootstrap"), "AWS --confirm applies to create, up, destroy or state-bootstrap")
-        require(not any(getattr(args, key) is not None for key in ("cluster", "repo_url", "revision", "timeout", "http_port", "https_port", "node_image", "argocd_manifest", "kubeconfig_file")), "AWS inspection does not accept kind command overrides")
+        require(args.timeout is None or args.command == "verify", "AWS --timeout applies only to application verification")
+        require(not any(getattr(args, key) is not None for key in ("cluster", "repo_url", "revision", "http_port", "https_port", "node_image", "argocd_manifest", "kubeconfig_file")), "AWS inspection does not accept kind command overrides")
         return env
     if args.command == "state-bootstrap":
         reason = ("No --env supplied; defaulted to 'local'." if args.env_defaulted
@@ -357,10 +363,19 @@ def init_config(args, local_only):
 
 def dispatch(args, local_only):
     requested_revision = args.revision
+    app_checks = args.app is not None or args.all_apps
+    app_timeout = args.timeout if args.timeout is not None else 120
     # configure() fills these from inventory. Repeat only explicit overrides in the handoff.
     verify_overrides = (("--cluster", args.cluster), ("--repo-url", args.repo_url), ("--timeout", args.timeout))
     args.aws_target = None
     try:
+        require(not args.http or app_checks, "--http requires verify --app or --all-apps")
+        if app_checks:
+            require(args.command == "verify" and args.app != "", "Use verify --app NAME or verify --all-apps")
+            require(app_timeout > 0, "Application --timeout must be positive")
+            require(not any(value is not None for value in (args.confirm, args.http_port, args.https_port,
+                        args.node_image, args.argocd_manifest, args.kubeconfig_file)),
+                    "Application verification does not accept provisioning or connection file overrides")
         require(args.create_new or (args.encryption is None and args.project_name is None),
                 "--encryption and --project-name require --create-new")
         require(not (args.create_new and args.bootstrap_vars), "Choose --create-new arguments or --bootstrap-vars FILE.")
@@ -379,6 +394,9 @@ def dispatch(args, local_only):
             init_config(args, local_only)
             return 0
         env = configure(args, local_only)
+        if app_checks:
+            from app_verify import run
+            return run(args, env, requested_revision, app_timeout)
         if env["driver"] == "aws" and not args.dry_run and args.command != "show":
             ops_log.event("target", f"inventory={args.config.expanduser().resolve()} region={env['aws']['region']} "
                           f"expected_account={env['aws']['expected_account_id']}")

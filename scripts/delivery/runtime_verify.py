@@ -38,7 +38,7 @@ def select(plan):
     return {**target, "revision": revision, "repository": source(manifest)["repoURL"]}
 
 
-def reader(kubeconfig, context):
+def reader(kubeconfig, context, *, env=None):
     require(kubeconfig.is_file() and context.strip(), "Supply an existing kubeconfig and an explicit context")
     command = ["kubectl", "--kubeconfig", str(kubeconfig.resolve()), "--context", context]
 
@@ -49,7 +49,7 @@ def reader(kubeconfig, context):
         # Keep credentials, Pod environments and raw API responses out of reports.
         try:
             result = subprocess.run([*command, *options, "get", "--raw", path],
-                                    capture_output=True, timeout=15 if raw else 20)
+                                    capture_output=True, timeout=15 if raw else 20, env=env)
         except subprocess.TimeoutExpired as error:
             raise Pending("Kubernetes request timed out") from error
         if result.returncode:
@@ -245,6 +245,23 @@ def verify(get, target, timeout=0):
             time.sleep(min(5, remaining))
 
 
+def prepare(cfg, plan, ref=None, *, http=False, expect_json=None, metric=None):
+    """Bind a single freshly rendered target to the verifier's existing checks."""
+    target = select(plan)
+    target["expected_refs"] = expected_refs(target, cfg["base_branch"], ref)
+    target["environment_annotation"] = cfg["application"]["environment_annotation"]
+    if http:
+        target["http_checks"] = runtime_http.options(target["http"], expect_json, metric)
+    return target
+
+
+def describe(target):
+    return {"expected_refs": sorted(target["expected_refs"]), "profile": target["profile"],
+            "gitops_revision": target["revision"], "namespace": target["namespace"],
+            "application": target["argocd_application"], "workload": target["workload"],
+            "expected_image": target["image"]["reference"], "source_commit": target["source_commit"]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("app", "environment", "context"):
@@ -264,16 +281,11 @@ def main():
         require(args.timeout >= 0, "Expected a nonnegative timeout")
         require(args.http or (args.expect_json is None and args.metric is None), "--expect-json and --metric need --http")
         cfg = config()
-        target = select(runtime_plan(cfg, args.app, args.environment, args.profile))
-        target["expected_refs"] = expected_refs(target, cfg["base_branch"], args.target_revision)
-        target["environment_annotation"] = cfg["application"]["environment_annotation"]
-        report.update(expected_refs=sorted(target["expected_refs"]), profile=target["profile"],
-                      gitops_revision=target["revision"], namespace=target["namespace"],
-                      application=target["argocd_application"], workload=target["workload"],
-                      expected_image=target["image"]["reference"], source_commit=target["source_commit"])
         if args.http:
             report["http_requested"] = True
-            target["http_checks"] = runtime_http.options(target["http"], args.expect_json, args.metric)
+        plan = runtime_plan(cfg, args.app, args.environment, args.profile)
+        target = prepare(cfg, plan, args.target_revision, http=args.http, expect_json=args.expect_json, metric=args.metric)
+        report.update(describe(target))
         observed = verify(reader(args.kubeconfig, args.context), target, args.timeout)
         report.update(result="passed", observed=observed)
     except Rejected as error:

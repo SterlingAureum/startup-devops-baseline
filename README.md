@@ -50,6 +50,12 @@ The optional `scripts/examples/demo_api.py` retains local source-image build and
 demo-specific runtime checks. Only this example helper requires a clean checkout
 matching the pushed source when building/deploying the demo.
 
+To check applications at your clean GitOps checkout, run
+`python3 scripts/ops/cli.py verify --env local --all-apps --http`.
+For one workload, use `--app demo-api` in place of `--all-apps`.
+See [application verification](docs/operations/runtime-checks.md#verify-applications-from-the-inventory)
+for the scope, HTTP settings and personal AWS examples.
+
 ## Current checks
 
 ```bash

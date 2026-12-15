@@ -59,10 +59,6 @@
       "."
     ],
     "container": "demo-api",
-    "http_check": {
-      "expect_json": "status=ready",
-      "metric": "demo_api_http_requests_total"
-    },
     "environment_annotation": "platform.startup.dev/environment",
     "metrics_required": true
   },

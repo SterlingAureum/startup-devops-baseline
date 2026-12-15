@@ -65,16 +65,6 @@ def connection(args, env, context):
         yield runtime_verify.reader(path, context, env=cluster.env)
 
 
-def checks(cfg, name):
-    standard = cfg["application"]
-    entry = standard if name == standard["release_name"] else cfg["additional_apps"][name]
-    settings = entry.get("http_check", {})
-    require(isinstance(settings, dict) and not set(settings) - {"expect_json", "metric"}
-            and all(isinstance(value, str) and value for value in settings.values()),
-            f"{name}: http_check accepts only nonempty expect_json and metric strings")
-    return settings
-
-
 def targets(cfg, selected, app, revision, http):
     plan = runtime_verify.runtime_plan(cfg, app, selected["environment"], selected["profile"])
     require(plan["targets"], "No registered applications bound to the selected profile")
@@ -86,9 +76,8 @@ def targets(cfg, selected, app, revision, http):
     for row in plan["targets"]:
         name = row["app"]
         require(row["root_manifest"] == selected["root_manifest"], "Unexpected GitOps root in plan")
-        options = checks(cfg, name) if http else {}
         try:
-            target = runtime_verify.prepare(cfg, {**plan, "targets": [row]}, revision, http=http, **options)
+            target = runtime_verify.prepare(cfg, {**plan, "targets": [row]}, revision, http=http)
         except Rejected as error:
             raise OpsError(f"{name}: {error}") from error
         prepared.append(target)

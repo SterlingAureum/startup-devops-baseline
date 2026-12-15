@@ -41,12 +41,15 @@ python3 scripts/ops/cli.py verify --env local --all-apps --http
   `applications[]`. The retry window defaults to 120 seconds per app.
   Set a positive `--timeout` to change it. A failed check exits nonzero.
   No app selection can be empty. The JSON report cannot authorize promotion.
-- With `--http`, every selected app needs a supported readiness Service.
-  The optional `http_check` object on the catalog's `application` or the
-  additional app's `delivery.json` can specify `expect_json` and `metric`.
-  Without those fields the HTTP check only probes readiness. The Service,
-  path and port come from rendered resources. Omit `--http` for image-only
-  and workload checks. See [HTTP access and limitations](../../delivery/standard/README.md#optional-http-and-metric-checks).
+- With `--http`, each selected app needs an HTTP readiness probe and a
+  matching Service. The CLI derives the path and port from rendered
+  resources, checks the Service and its ready endpoints, then calls the
+  probe through the Kubernetes Service proxy. No extra fields are needed
+  in `delivery.json`. Omit `--http` for apps without a supported route.
+- The lifecycle CLI accepts plain text and skips metric collection.
+  For a specific JSON field or metric sample, pass `--expect-json` or
+  `--metric` with `--http` to
+  [runtime_verify.py](../../delivery/standard/README.md#optional-http-and-metric-checks).
 
 ### Personal AWS dev and test
 

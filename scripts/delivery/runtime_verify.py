@@ -40,13 +40,16 @@ def select(plan):
 
 def reader(kubeconfig, context):
     require(kubeconfig.is_file() and context.strip(), "Supply an existing kubeconfig and an explicit context")
-    command = ["kubectl", "--kubeconfig", str(kubeconfig.resolve()), "--context", context,
-               "--request-timeout=15s", "get", "--raw"]
+    command = ["kubectl", "--kubeconfig", str(kubeconfig.resolve()), "--context", context]
 
     def get(path, *, raw=False):
+        # kubectl serializes a nonzero request timeout as a timeout query parameter.
+        # Service proxies forward that query to the app. Bound these GETs locally.
+        options = [] if raw else ["--request-timeout=15s"]
         # Keep credentials, Pod environments and raw API responses out of reports.
         try:
-            result = subprocess.run([*command, path], capture_output=True, timeout=20)
+            result = subprocess.run([*command, *options, "get", "--raw", path],
+                                    capture_output=True, timeout=15 if raw else 20)
         except subprocess.TimeoutExpired as error:
             raise Pending("Kubernetes request timed out") from error
         if result.returncode:

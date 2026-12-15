@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read one GitOps workload and its Pods. No HTTP checks, promotions or cluster writes."""
+"""Verify a workload and optionally probe its readiness Service. No promotions or cluster writes."""
 import argparse
 import json
 from pathlib import Path
@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 
 import yaml
 
+import runtime_http
 from common import COMMIT, DIGEST, Rejected, UniqueLoader, config, git, valid_git_revision
 from gitops import source
 from offline import require
@@ -42,7 +43,7 @@ def reader(kubeconfig, context):
     command = ["kubectl", "--kubeconfig", str(kubeconfig.resolve()), "--context", context,
                "--request-timeout=15s", "get", "--raw"]
 
-    def get(path):
+    def get(path, *, raw=False):
         # Keep credentials, Pod environments and raw API responses out of reports.
         try:
             result = subprocess.run([*command, path], capture_output=True, timeout=20)
@@ -50,9 +51,14 @@ def reader(kubeconfig, context):
             raise Pending("Kubernetes request timed out") from error
         if result.returncode:
             label = path.split("?")[0]
+            if raw:
+                raise Rejected(f"GET {label} failed. Check the endpoint, connectivity and services/proxy access")
             if b"NotFound" in result.stderr:
                 raise Pending(f"Waiting for {label}")
             raise Rejected(f"Cannot read {label}. Check context, connectivity and read permissions")
+        if raw:
+            require(len(result.stdout) <= 2 * 1024 * 1024, "Service response exceeds 2 MiB")
+            return result.stdout
         return json.loads(result.stdout)
     return get
 
@@ -114,6 +120,12 @@ def application(get, target, root, required_ref=None):
                if (r.get("group"), r["kind"], r.get("namespace"), r["name"]) == managed]
     ready(len(matches) == 1 and matches[0].get("status") == "Synced" and not matches[0].get("requiresPruning"),
           f"Application/{name}: expected a synced {managed[1]}/{managed[3]}")
+    if not root and target.get("http_checks"):
+        name = target["http"]["service"]
+        services = [r for r in status["resources"] if not r.get("group") and r.get("kind") == "Service"
+                    and r.get("namespace") == target["namespace"] and r.get("name") == name]
+        ready(len(services) == 1 and services[0].get("status") == "Synced" and not services[0].get("requiresPruning"),
+              f"Expected the child Application to manage synced Service/{name}")
     return uid, ref
 
 
@@ -171,7 +183,7 @@ def check_pods(get, target, state):
     pods = get(resource_path("v1", ns, "pods") + query)["items"]
     active = [p for p in pods if not p["metadata"].get("deletionTimestamp")]
     ready(len(active) == desired, f"Expected {desired} active Pods, found {len(active)}")
-    observed = {}
+    observed, pod_uids = {}, {}
     for pod in active:
         meta, status = pod["metadata"], pod.get("status", {})
         name = meta["name"]
@@ -194,8 +206,10 @@ def check_pods(get, target, state):
         require(digest == image["digest"], f"Pod/{name}: imageID digest {digest} differs from {image['digest']}. "
                 "Check the running image and any index, platform or config digest differences")
         observed[name] = digest
+        if target.get("http_checks"):
+            pod_uids[name] = meta["uid"]
     require(len(observed) == desired, "Duplicate Pod identity")
-    return observed
+    return observed, pod_uids
 
 
 def verify_once(get, target):
@@ -203,11 +217,15 @@ def verify_once(get, target):
     _, ref = root
     child = application(get, target, False, ref)
     state = workload(get, target)
-    pods = check_pods(get, target, state)
+    pods, pod_uids = check_pods(get, target, state)
+    extra = {}
+    if target.get("http_checks"):
+        extra["http"] = runtime_http.check(get, target, state[3], pod_uids)
+        ready(check_pods(get, target, state) == (pods, pod_uids), "Pods changed during HTTP checks")
     # Catch replacement or revision drift while reading ReplicaSets and Pods.
     ready(workload(get, target) == state and application(get, target, False, ref) == child
           and application(get, target, True, ref) == root, "Workload or Application changed during verification")
-    return {"target_revision": ref, "sync_revision": target["revision"],
+    return {**extra, "target_revision": ref, "sync_revision": target["revision"],
             "workload_uid": state[0], "generation": state[1], "replicas": state[2], "pod_digests": pods}
 
 
@@ -231,6 +249,9 @@ def main():
     parser.add_argument("--profile", help="Exact root source path when multiple profiles match")
     parser.add_argument("--target-revision", help="Require this exact local Argo CD targetRevision. "
                         "The checkout SHA is always checked")
+    parser.add_argument("--http", action="store_true", help="GET the rendered readiness path via the Service proxy")
+    parser.add_argument("--expect-json", metavar="FIELD=VALUE", help="With --http, require one top-level string field")
+    parser.add_argument("--metric", help="With --http, require a sample at the matching ServiceMonitor path")
     parser.add_argument("--kubeconfig", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=0, help="Seconds to retry pending state (default one sample)")
     args = parser.parse_args()
@@ -238,6 +259,7 @@ def main():
               "environment": args.environment, "context": args.context}
     try:
         require(args.timeout >= 0, "Expected a nonnegative timeout")
+        require(args.http or (args.expect_json is None and args.metric is None), "--expect-json and --metric need --http")
         cfg = config()
         target = select(runtime_plan(cfg, args.app, args.environment, args.profile))
         target["expected_refs"] = expected_refs(target, cfg["base_branch"], args.target_revision)
@@ -246,6 +268,9 @@ def main():
                       gitops_revision=target["revision"], namespace=target["namespace"],
                       application=target["argocd_application"], workload=target["workload"],
                       expected_image=target["image"]["reference"], source_commit=target["source_commit"])
+        if args.http:
+            report["http_requested"] = True
+            target["http_checks"] = runtime_http.options(target["http"], args.expect_json, args.metric)
         observed = verify(reader(args.kubeconfig, args.context), target, args.timeout)
         report.update(result="passed", observed=observed)
     except Rejected as error:

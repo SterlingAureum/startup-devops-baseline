@@ -153,6 +153,17 @@ from the GitOps checkout at the deployed revision. Use `--app echo-api`
 and the consuming environment, including `--environment local` when the
 local cluster shares the AWS dev manifest.
 
+If your echo service exposes a JSON readiness response with `status=ok`
+and a Prometheus counter, try the [optional HTTP checks](../standard/README.md#optional-http-and-metric-checks).
+Use the actual field value and metric name for your application.
+
+```bash
+python3 scripts/delivery/runtime_verify.py --app echo-api --environment local \
+  --kubeconfig "$HOME/.kube/startup-devops-baseline/startup-devops-baseline.yaml" \
+  --context kind-startup-devops-baseline --timeout 120 \
+  --http --expect-json status=ok --metric echo_api_http_requests_total
+```
+
 ## Rename an existing deployment directory
 
 For example, run `git mv apps/echo-api/deploy apps/echo-api/kustomize`.

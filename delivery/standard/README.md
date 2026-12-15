@@ -125,7 +125,7 @@ python3 scripts/delivery/runtime_verify.py --app echo-api --environment aws-dev 
   pass the exact root path with `--profile`. The context selects the cluster.
 - Required access is get on both Argo CD Applications and the selected
   Deployment or Rollout, plus list on ReplicaSets and Pods in its namespace.
-  The command reads Kubernetes resources only. It never changes a context,
+  By default the command only reads resources. It never changes a context,
   syncs an app, advances a canary or creates a release.
 - Root and child must reconcile the checkout SHA and track the expected
   resources. Only the selected child must be Healthy. Cloud sources must
@@ -139,13 +139,53 @@ python3 scripts/delivery/runtime_verify.py --app echo-api --environment aws-dev 
   Pod spec and the digest reported by the runtime must match the plan. When
   an image index, platform manifest or image configuration has a different
   digest, the command fails to confirm the image. It does not resolve registry
-  metadata. No app source checkout, HTTP endpoint or Prometheus is needed.
+  metadata. Default checks need no application source checkout, HTTP endpoint or Prometheus.
 - Default behavior is one sample. `--timeout` adds a retry window in seconds
   for pending reconciliation. Individual API reads have their own timeouts.
   Identity mismatches fail immediately. Rerun on a matching checkout if the
   branch moves. JSON goes to stdout and progress to stderr. Exit zero means
   the workload passed. The report cannot authorize promotion. The existing
   delivery runtime workflow retains its receipt, HTTP and metrics requirements.
+
+### Optional HTTP and metric checks
+
+Start with `flow.py runtime-plan --environment local`. Each target's `http`
+section comes from the rendered workload and Service. A null value means
+that no unique supported route was found. Workload-only verification remains
+available. The optional checks use the same clean checkout and explicit
+cluster selection as the workload check.
+
+```bash
+python3 scripts/delivery/runtime_verify.py --app demo-api --environment local \
+  --kubeconfig "$HOME/.kube/startup-devops-baseline/startup-devops-baseline.yaml" \
+  --context kind-startup-devops-baseline --timeout 120 \
+  --http --expect-json status=ready --metric demo_api_http_requests_total
+```
+
+- `--http` sends a GET through the Kubernetes Service proxy after workload
+  and image verification. It uses the selected container's HTTP readiness
+  path and one matching named TCP Service port. A Rollout with a stable
+  Service uses that Service. Custom hosts, headers, query strings, HTTPS
+  and ambiguous routes are outside this check.
+- `--expect-json FIELD=VALUE` requires a matching top-level string in the
+  readiness response. Omit this for a plain-text or empty response.
+- `--metric NAME` uses the unique plain HTTP path from a matching rendered
+  ServiceMonitor on the same port. It checks for a sample with that exact
+  name. Zero is valid. Comments alone do not count. Both options require
+  `--http`. Use public probe data only. Supply no credentials.
+- The selected identity also needs `get` on `services` and `services/proxy`
+  and `list` on `endpointslices.discovery.k8s.io` in the workload namespace.
+  The command grants no permissions. Check proxy reachability and access
+  separately from application health if the GET fails.
+- The child must track the synced Service. Its ready EndpointSlices must
+  reference the verified Pods by UID. The verifier checks Service and
+  endpoint bindings before and after probing, then rechecks Pods, workload
+  and GitOps state. A failed requested check fails the command. The result
+  includes `observed.http` on success and omits response bodies.
+- This samples a Service through the API server. It does not exercise
+  external ingress or every replica, demonstrate Prometheus ingestion,
+  or qualify a release for promotion. Use application-owned tests for
+  business behavior and the existing promotion workflow for release evidence.
 
 ### Concurrent dev releases
 

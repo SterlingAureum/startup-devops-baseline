@@ -81,6 +81,9 @@ class RuntimePlanTests(unittest.TestCase):
         self.assertEqual(row["source_commit"], release["delivery"]["sourceCommit"])
         self.assertEqual(row["image"]["digest"], release["image"]["digest"])
         self.assertEqual(row["renderer"], "helm")
+        self.assertEqual(row["http"]["service"], "demo-api-stable")
+        self.assertEqual(row["http"]["path"], "/ready")
+        self.assertEqual(row["http"]["metrics_path"], "/metrics")
 
     @unittest.skipUnless(shutil.which("kubectl"), "requires kubectl")
     def test_shared_custom_path_uses_consumer_and_catches_image_override(self):
@@ -125,6 +128,7 @@ class RuntimePlanTests(unittest.TestCase):
                 self.assertEqual(local["image"], dev["image"])
                 self.assertEqual(local["image"]["reference"], self.ref)
                 self.assertIsNone(local["source_commit"])
+                self.assertIsNone(local["http"])
                 (tree / "pending").touch()
                 self.assertIsNone(plan.runtime_plan(self.cfg, "weather", "local")["gitops_revision"])
                 kustomization.write_text("resources: [app.yaml]\nimages:\n- name: registry.example:5000/team/weather\n"

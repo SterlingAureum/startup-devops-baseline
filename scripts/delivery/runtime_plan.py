@@ -1,9 +1,12 @@
 """Resolve expected application identities from the checked-out GitOps tree."""
+import yaml
+
 import additional_apps
+import runtime_http
 from app_bindings import resolve_bindings
 from app_release import deployment_image, release_target
 from binding_report import parent_specs
-from common import COMMIT, DIGEST, ROOT, Rejected, git, load_yaml, repo_path
+from common import COMMIT, DIGEST, ROOT, Rejected, UniqueLoader, git, load_yaml, repo_path
 from gitops import render_parent, render_standard
 
 
@@ -78,7 +81,8 @@ def profile_targets(cfg, env, root, children, mode, selected):
     app = cfg["application"]
     standard = app["release_name"]
     if selected in (None, standard):
-        _, child, workload = render_standard(cfg, env, root, children, mode)
+        text, child, workload = render_standard(cfg, env, root, children, mode)
+        docs = [doc for doc in yaml.load_all(text, Loader=UniqueLoader) if doc]
         identity, ref = workload_identity(workload, app["namespace"], app["container"])
         metadata = workload["spec"]["template"].get("metadata", {})
         commit = metadata.get("annotations", {}).get("platform.startup.dev/source-commit")
@@ -87,15 +91,18 @@ def profile_targets(cfg, env, root, children, mode, selected):
                "publish_target": env if env == cfg["promotion"]["dev"] else None,
                "release_file": cfg["environments"][env]["release"],
                "source_commit": commit if commit and COMMIT.fullmatch(commit) else None,
+               "http": runtime_http.discover(docs, workload, app["namespace"], identity["container"]),
                "workload": identity, "image": image_identity(ref, env)}
     for name, binding in sorted(bindings.items()):
         if selected not in (None, name):
             continue
         docs = additional_apps.render_deployment(repo_path(binding["path"]))
         identity, ref, manifest, publish = kustomize_target(cfg, name, binding, docs)
+        workload = next(d for d in docs if d["kind"] == "Deployment")
         yield {**common, "app": name, "renderer": "kustomize", "argocd_application": binding["application"],
                "source_path": binding["path"], "namespace": binding["namespace"],
                "publish_target": publish, "release_file": manifest, "source_commit": None,
+               "http": runtime_http.discover(docs, workload, binding["namespace"], identity["container"]),
                "workload": identity, "image": image_identity(ref, env)}
 
 

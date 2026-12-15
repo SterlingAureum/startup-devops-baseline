@@ -238,3 +238,9 @@ class WorkloadVerificationTests(unittest.TestCase):
                 with self.assertRaises(common.Rejected) as error:
                     get("/api/v1")
                 self.assertNotIn("private-value", str(error.exception))
+                with self.assertRaisesRegex(common.Rejected, "services/proxy") as error:
+                    get("/api/v1/namespaces/apps/services/weather:http/proxy/health", raw=True)
+                self.assertNotIn("private-value", str(error.exception))
+                run.return_value = subprocess.CompletedProcess([], 0, b"x" * (2 * 1024 * 1024 + 1))
+                with self.assertRaisesRegex(common.Rejected, "exceeds"):
+                    get("/metrics", raw=True)

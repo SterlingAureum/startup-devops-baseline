@@ -6,6 +6,7 @@ Application behavior and continuous monitoring are separate responsibilities.
 | Scope | Owner / entrypoint |
 | --- | --- |
 | Nodes, Argo controllers, declared Application convergence | `scripts/ops/cli.py verify` |
+| One managed workload, image and optional HTTP readiness and metric sample | [Application verification](../../delivery/standard/README.md#optional-http-and-metric-checks) |
 | Demo-api local-source Rollout/Pods, HTTP identity and exposed metric | Optional `scripts/examples/demo_api.py verify` |
 | Existing AWS demo release acceptance and promotion | Existing optional `scripts/delivery/runtime.py` workflows |
 | Continuous metrics/logs/traces and alerts | Platform observability declarations and their backends |

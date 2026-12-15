@@ -28,8 +28,11 @@ scanning still run. Archives are included in secret scanning.
 ### Additional Kustomize applications
 
 For a personal fork, follow [Add and release your app](../examples/personal-app.md).
-Place `delivery.json` inside each app to select source checks, target manifests
-and optional dev publication. The standard demo can also select
+Register target manifests in `apps/<app>/delivery.json`. For an
+[image built elsewhere](../examples/personal-app.md#use-an-image-built-elsewhere),
+only `deployments` is required. Add `source_check` to run a source command
+in this repository. Enabling `publish` requires that command.
+The standard demo can also select
 `application.merge_policy` in this catalog for its generated dev PRs
 (default `manual`). Promotions to other environments retain manual review.
 

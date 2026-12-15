@@ -9,7 +9,8 @@ serves HTTP on container port 8080. Run them from the fork root.
 | Registration | Render input | Release target |
 | --- | --- | --- |
 | Standard app in `delivery/standard/config.json` | Helm chart in `application.chart` | `environments.aws-dev.release` stores the digest, version and publication metadata. |
-| Additional app in `apps/<app>/delivery.json` | Kustomize directory in `deployments.aws-dev` | `publish.manifest` defaults to `workload.yaml` inside that directory. The publisher edits the literal image on the matching Deployment and container. |
+| Additional app with `publish` | Kustomize directory in `deployments.aws-dev` | `publish.manifest` defaults to `workload.yaml` inside that directory. The publisher edits the literal image on the matching Deployment and container. |
+| Deployment-only app | Registered Kustomize directory | Update the pinned image in a GitOps PR. Restore a previous digest in another PR to roll back. |
 
 Use `helm/` for charts and `kustomize/` for Kustomize inputs in new apps.
 Existing `deploy/` and custom directories still work. The delivery configuration
@@ -21,6 +22,36 @@ identifies the standard app. Check `additional_tasks` for your app and
 `publish_apps` for additional images requested on main.
 
 ## Register checks
+
+### Use an image built elsewhere
+
+Keep the source, tests, image build and scan in the application repository.
+In the GitOps repository, put the Kustomize files in `apps/echo-api/kustomize/`
+and pin the image by SHA-256 digest. Give the cluster pull access.
+The complete minimal descriptor in `apps/echo-api/delivery.json` is
+
+```json
+{
+  "deployments": {"aws-dev": "kustomize"}
+}
+```
+
+Omit both `source_check` and `publish`. An empty or null command is invalid.
+Keep any existing `namespace` and `required_profiles` when moving a build out.
+For a local-only app, use `local` as the key. Multiple profiles can consume
+the same directory.
+
+```bash
+python3 scripts/delivery/flow.py check-additional-app --app echo-api --environment aws-dev
+```
+
+Use the registered key for this check. Attach the child Application to
+the desired root using the root's repository and revision. Continue with
+[binding checks](#check-where-the-application-will-run). The delivery workflow
+validates manifests and bindings and skips source, build, image scan and
+publication jobs for this app. Use GitOps PRs for digest changes and rollback.
+
+### Build the image in this repository
 
 1. Put the source and Dockerfile under `apps/echo-api/`. Put the self-contained
    Kustomize deployment under `apps/echo-api/kustomize/`. Include a Deployment
@@ -114,7 +145,9 @@ to the standard app namespace. Set `namespace` in the descriptor if needed.
 
 After attachment, optionally add `required_profiles` to `delivery.json`
 to require the app in specific profiles. Use exact root source paths
-from the report. The example requires only the personal HTTP profile.
+from the report. The source-build example below requires
+only the personal HTTP profile. For a deployment-only app, add just
+`required_profiles` to its existing descriptor.
 
 ```json
 {
@@ -142,7 +175,10 @@ python3 scripts/delivery/flow.py runtime-plan --app echo-api --environment aws-d
 ```
 
 If local and HTTP dev share the dev manifest, expect two rows in the first
-command. Both have `publish_target: aws-dev`. Compare the Application names,
+command. With dev publication enabled, both have `publish_target: aws-dev`.
+Deployment-only apps have null `publish_target`, `release_file` and
+`source_commit`. The rendered image digest remains available.
+Compare the Application names,
 source paths and image digests. An app that has only been registered has no
 runtime target until a root includes its child. See the
 [offline runtime plan](../standard/README.md#inspect-expected-workloads-offline)
@@ -203,7 +239,7 @@ builds linux/amd64 on a hosted runner, scans the built image, pushes it to
 package write access. AWS credentials are unnecessary.
 
 On a source PR the checks build and scan the final linux/amd64 image for each
-changed registered app with a Dockerfile or a publish policy. The default
+changed app with a source check and a Dockerfile or publish policy. The default
 `docker build .` source check supplies the image directly. Custom source
 checks run before the image build. A fixable HIGH or CRITICAL finding fails
 `delivery quality-gates`. Require this check in the fork's main branch rules
@@ -218,15 +254,17 @@ main revision. It combines decisions per app across the entire Git range.
 | Change | Checks for that app | Request a dev digest PR on main |
 | --- | --- | --- |
 | Source, Dockerfile or other build inputs | Source check and applicable PR image scan | Yes, with publish enabled |
-| First registration or adding the publish block | Source, applicable PR image scan, manifests and bindings | Yes, with publish enabled |
+| Deployment-only registration or shared base change outside its registered folders | All deployments for that app and bindings | No |
+| First registration with a source check or adding the publish block | Source, applicable PR image scan, manifests and bindings | Yes, with publish enabled |
 | Merge policy, namespace, required profiles, deployment path or manifest name | Manifests and bindings | No |
 | Only the source_check command in delivery.json | New source check, manifests and bindings | No |
 | Deployment files, including a digest update | Affected manifests and bindings | No |
 | Moving an existing entry between the catalog and delivery.json | Manifests and bindings | No |
 | Removing the publish block | Manifests and bindings | No |
 
-Files under the app directory outside its registered deployment folders
-and delivery.json count as source, including test scripts. A source check
+For apps with a source check, files under the app directory outside its
+registered deployment folders and delivery.json count as source, including
+test scripts. A source check
 can run its own build. Removing and later re-enabling publication requests
 a fresh release. A policy edit affects future proposals. Review any open
 digest PR separately.

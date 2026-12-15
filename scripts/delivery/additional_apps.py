@@ -26,10 +26,13 @@ def app_roots(cfg):
             raise Rejected(f"{name}: required_profiles must list GitOps root source paths")
         if "namespace" in entry and (not isinstance(entry["namespace"], str) or not entry["namespace"]):
             raise Rejected(f"{name}: expected a deployment namespace")
-        command = entry.get("source_check")
-        if not isinstance(command, list) or not command or not all(isinstance(v, str) and v for v in command):
-            raise Rejected(f"{name}: source_check requires a command and arguments")
-        deployments = entry["deployments"]
+        if "source_check" in entry:
+            command = entry["source_check"]
+            if not isinstance(command, list) or not command or not all(isinstance(v, str) and v for v in command):
+                raise Rejected(f"{name}: source_check requires a command and arguments")
+        elif "publish" in entry:
+            raise Rejected(f"{name}: publish requires source_check for a local build")
+        deployments = entry.get("deployments")
         if not deployments or not isinstance(deployments, dict):
             raise Rejected(f"{name}: configure at least one deployment")
         for env, path in deployments.items():
@@ -108,15 +111,25 @@ def tasks(paths, cfg, roots, shared, previous):
         changed = name in previous
         before = previous.get(name, entry) or {}
         changes = {path for path in paths if path.startswith(root)}
-        source = changes.copy()
+        outside = changes.copy()
+        affected = set()
         for env, folder in entry["deployments"].items():
             matching = {p for p in changes if p.startswith(root + folder + "/")}
-            source.difference_update(matching)
-            if shared or matching or changed or LIMIT_RANGE in paths:
-                selected.append({"app": name, "environment": env})
+            outside.difference_update(matching)
+            if matching:
+                affected.add(env)
+
+        # Deployment-only apps can share Kustomize bases outside the target folders.
+        deployment_only = "source_check" not in entry
+        if shared or changed or LIMIT_RANGE in paths or (deployment_only and outside):
+            affected.update(entry["deployments"])
+        selected.extend({"app": name, "environment": env} for env in entry["deployments"] if env in affected)
+        if deployment_only:
+            continue
 
         # During a folder move, deleted manifests under the previous path are
         # deployment changes too. Files retained outside the new path count as source.
+        source = outside
         if changed and source:
             old_folders = tuple(root + path + "/" for path in before.get("deployments", {}).values())
             source = {path for path in source if not path.startswith(old_folders) or repo_path(path).exists()}
@@ -175,6 +188,8 @@ def check(cfg, name, environment=None, image_tag=None):
     entry = cfg["additional_apps"][name]
     root = repo_path(app_roots(cfg)[name])
     if environment is None:
+        if "source_check" not in entry:
+            raise Rejected(f"{name}: deployment-only app, use --environment to check a deployment")
         command = entry["source_check"]
         if not image_tag or command != ["docker", "build", "."]:
             run(command, cwd=root)

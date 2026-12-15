@@ -27,6 +27,53 @@ class AdditionalAppTests(unittest.TestCase):
         with patch.object(common, "ROOT", self.root):
             return flow.classify(paths, self.cfg, full)
 
+    def test_deployment_only_routes_manifests_and_shared_inputs_without_source_jobs(self):
+        self.cfg["additional_apps"] = {"weather": {"deployments": {"aws-dev": "dev", "aws-test": "test"}}}
+        for folder in ("dev", "test"):
+            (self.root / "apps/weather" / folder).mkdir(parents=True)
+        both = [{"app": "weather", "environment": env} for env in ("aws-dev", "aws-test")]
+        for paths, expected in ((["apps/weather/delivery.json"], both),
+                                (["apps/weather/dev/workload.yaml"], both[:1]),
+                                (["apps/weather/base/service.yaml"], both),
+                                (["scripts/delivery/flow.py"], both),
+                                ([additional_apps.LIMIT_RANGE], both), ([], both),
+                                (["docs/guide.md"], [])):
+            with self.subTest(paths=paths):
+                route = self.route(paths, full=not paths)
+                self.assertEqual(route["additional_tasks"], expected)
+                self.assertEqual(route["bindings"], bool(expected))
+                self.assertEqual(route["publish_apps"], [])
+
+    def test_deployment_only_cannot_build_or_request_publication(self):
+        app = "echo-api"
+        entry = self.cfg["additional_apps"][app]
+        del entry["source_check"]
+        with patch.object(common, "ROOT", self.root), patch.object(additional_apps, "run") as run, \
+                patch.object(additional_apps, "render_deployment") as render:
+            additional_apps.check(self.cfg, app, "aws-dev")
+            render.assert_called_once_with(self.root / "apps/echo-api/deploy")
+            for tag in (None, "pr-image"):
+                with self.assertRaisesRegex(common.Rejected, "--environment"):
+                    additional_apps.check(self.cfg, app, image_tag=tag)
+            with self.assertRaisesRegex(common.Rejected, "publish-enabled"):
+                flow.classify([], self.cfg, full_checks=True, publish_app=app)
+            run.assert_not_called()
+
+    def test_only_omitted_source_check_without_publish_selects_deployment_only(self):
+        entry = self.cfg["additional_apps"]["echo-api"]
+        for value in (None, [], "", ["docker", ""], False):
+            with self.subTest(value=value), self.assertRaisesRegex(common.Rejected, "source_check"):
+                entry["source_check"] = value
+                self.route([])
+        del entry["source_check"]
+        entry["publish"] = {"environment": "aws-dev"}
+        with self.assertRaisesRegex(common.Rejected, "publish requires source_check"):
+            self.route([])
+        del entry["publish"]
+        del entry["deployments"]
+        with self.assertRaisesRegex(common.Rejected, "at least one deployment"):
+            self.route([])
+
     def test_digest_only(self):
         route = self.route(["apps/echo-api/deploy/workload.yaml"])
         self.assertEqual(route["additional_tasks"], [{"app": "echo-api", "environment": "aws-dev"}])

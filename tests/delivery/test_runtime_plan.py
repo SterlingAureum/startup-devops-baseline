@@ -129,6 +129,13 @@ class RuntimePlanTests(unittest.TestCase):
                 self.assertEqual(local["image"]["reference"], self.ref)
                 self.assertIsNone(local["source_commit"])
                 self.assertIsNone(local["http"])
+                # The same rendered digest remains verifiable after moving the build out.
+                with patch.dict(self.cfg["additional_apps"], {"weather": {"deployments": {"aws-dev": "overlays/dev"}}}):
+                    external, = plan.runtime_plan(self.cfg, "weather", "local")["targets"]
+                    self.assertEqual(external["image"], local["image"])
+                    self.assertIsNone(external["publish_target"])
+                    self.assertIsNone(external["release_file"])
+                    self.assertIsNone(external["source_commit"])
                 (tree / "pending").touch()
                 self.assertIsNone(plan.runtime_plan(self.cfg, "weather", "local")["gitops_revision"])
                 kustomization.write_text("resources: [app.yaml]\nimages:\n- name: registry.example:5000/team/weather\n"

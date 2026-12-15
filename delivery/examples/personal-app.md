@@ -164,6 +164,23 @@ python3 scripts/delivery/runtime_verify.py --app echo-api --environment local \
   --http --expect-json status=ok --metric echo_api_http_requests_total
 ```
 
+For repeat checks, put the assertions in the app's existing `delivery.json`.
+Merge this field alongside its source, deployment and publication settings.
+
+```json
+{
+  "http_check": {
+    "expect_json": "status=ok",
+    "metric": "echo_api_http_requests_total"
+  }
+}
+```
+
+After merging, run `python3 scripts/ops/cli.py verify --env local --app echo-api --http`.
+A fork without the optional field checks HTTP readiness alone with this command.
+The [inventory entrypoint](../../docs/operations/runtime-checks.md#verify-applications-from-the-inventory)
+also checks all bound apps together with `--all-apps`.
+
 ## Rename an existing deployment directory
 
 For example, run `git mv apps/echo-api/deploy apps/echo-api/kustomize`.

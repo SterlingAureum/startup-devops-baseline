@@ -54,6 +54,33 @@ class RegistrationRoutingTests(unittest.TestCase):
         self.assertEqual(route["publish_apps"], [])
         self.assertFalse(any(route[key] for key in ("tests", "application", "iac", "render", "platform")))
 
+    def test_move_source_out_and_restore_publication(self):
+        dockerfile = self.descriptor.parent / "Dockerfile"
+        dockerfile.touch()
+        self.base = self.commit()
+        dockerfile.unlink()
+        self.descriptor.write_text(json.dumps({"deployments": self.entry["deployments"]}))
+        self.assert_manifest_only(self.route())
+        self.base = self.git("rev-parse", "HEAD")
+        self.descriptor.write_text(json.dumps(self.entry))
+        dockerfile.touch()
+        route = self.route()
+        self.assertEqual(route["publish_apps"], ["weather"])
+        self.assertIn({"app": "weather", "scan_image": True}, route["additional_tasks"])
+
+    def test_deployment_only_registration_and_mixed_source_publish(self):
+        self.descriptor.unlink()
+        self.base = self.commit()
+        self.descriptor.write_text(json.dumps({"deployments": self.entry["deployments"]}))
+        self.assert_manifest_only(self.route())
+        self.base = self.git("rev-parse", "HEAD")
+        (self.descriptor.parent / "deploy/workload.yaml").write_text("changed")
+        (self.root / "apps/stock/server.py").touch()
+        route = self.route()
+        self.assertEqual(route["publish_apps"], ["stock"])
+        self.assertCountEqual(route["additional_tasks"], [
+            {"app": "weather", "environment": "aws-dev"}, {"app": "stock", "scan_image": True}])
+
     def test_policy_namespace_and_formatting_do_not_publish(self):
         for update in ({}, {"namespace": "other"}, {"required_profiles": ["clusters/local/platform"]},
                        {"publish": {"environment": "aws-dev", "merge_policy": "auto"}}):

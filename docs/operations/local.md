@@ -16,7 +16,7 @@ and applications. Workload configuration stays in GitOps, not the CLI inventory.
 | `doctor` | Check installed tools; no live readiness claim |
 | `create` | Create named kind cluster if absent, export connection and wait for nodes |
 | `install-argocd` | Install the pinned Argo CD manifest and wait for controllers |
-| `deploy` | Fetch/pin GitOps source, render child Applications, apply the root and print the verify command. Argo CD continues syncing after deploy returns |
+| `deploy` | Resolve a Git ref, render child Applications, apply the root and print the verify command. Argo CD continues syncing after deploy returns |
 | `status` | Show nodes and Argo Applications |
 | `verify` | Check nodes, Argo and declared Application convergence; no deployment |
 | `connect` | Back up/merge selected shared kubeconfig and switch its context explicitly |
@@ -39,9 +39,17 @@ kubectl get nodes
 ```
 
 Use the actual cluster name, and the original fork repository through configuration
-or `--repo-url` if different. Standalone verify defaults to the root's deployed
-full commit, even if inventory `gitops.revision` names a newer branch. An explicit
-`--revision` instead checks that requested target; it never upgrades the cluster.
+or `--repo-url` if different. Standalone verify reads the deployed root ref.
+It ignores the inventory's revision and leaves the cluster unchanged.
+For a pinned root it checks the installed commit. For a tracking root it
+resolves the remote ref and waits for the root and same-repository children
+to report that exact commit. A healthy but outdated application stays pending.
+
+Use `verify --revision main` to require tracking of that branch. Use
+`verify --revision FULL_COMMIT_SHA` to check an exact snapshot, even on a
+tracking root. This snapshot check makes no claim about the latest branch tip.
+A different pinned SHA or a different named ref fails the check.
+
 Verify fetches the target source separately, preserving the deployed root's Helm
 inputs so an existing local-image rehearsal need not be rebuilt or redeployed.
 Argo's API can omit empty Helm parameter values and false forceString fields.
@@ -64,15 +72,45 @@ python3 scripts/ops/cli.py up --env local --dry-run
 python3 scripts/ops/cli.py up --env local
 ```
 
-New inventories select `main`. To override it once, pass `--revision` with a
-remote branch, tag, or full commit SHA. Existing inventories keep their configured
-revision; set `environments.local.gitops.revision` to `main` to opt in. Push GitOps changes
-before selecting them. Lifecycle deploy/up fetch the root from the selected Git
-commit and do not use uncommitted working-tree changes or build application code.
-Root and same-repository children must pin that commit; parent-chart Git wiring
-is specified in inventory, not hardcoded in the operator. The initial adapter
-supports the existing single-source Helm app-of-apps root and direct child Apps,
-not arbitrary recursive ApplicationSets, multi-source or Kustomize roots.
+## Choose what Argo CD tracks
+
+New inventories select `main`. An explicit `--revision` overrides
+`environments.local.gitops.revision` for that command. Push changes first.
+The CLI fetches a snapshot for validation. The root and same-repository
+children receive the selected ref unchanged. External charts keep their own versions.
+
+| Input | Behavior after deploy |
+| --- | --- |
+| `main` or `feature/example` | Track the named remote branch |
+| `HEAD` | Track the remote default branch, which may differ from your checkout |
+| `v1.2.3` | Track that tag, including any later retargeting |
+| Full commit SHA | Stay on that commit until the next explicit deployment |
+
+Use distinct names for branches and tags. To pin the current pushed checkout,
+run `python3 scripts/ops/cli.py deploy --env local --revision "$(git rev-parse HEAD)"`.
+
+**Upgrade an existing pin in place.** Installing the CLI and running verify
+preserve the old pin. The next deploy or up uses the selected ref, including
+an existing inventory's `main`. Review the changes before switching. This
+root enables automated sync and pruning. Later merges can update or delete
+managed applications and platform resources without running the CLI again.
+A shared release manifest can also update local when another environment publishes.
+
+```bash
+python3 scripts/ops/cli.py preflight --env local --check-inputs --revision main
+python3 scripts/ops/cli.py deploy --env local --revision main
+python3 scripts/ops/cli.py verify --env local --revision main
+kubectl --kubeconfig "$HOME/.kube/startup-devops-baseline/startup-devops-baseline.yaml" \
+  --context kind-startup-devops-baseline -n argocd get applications \
+  -o custom-columns='NAME:.metadata.name,TARGET:.spec.source.targetRevision,SYNCED:.status.sync.revision,STATUS:.status.sync.status'
+```
+
+Preflight reports `requested_revision` and `resolved_revision`. Deploy applies
+the root asynchronously. Verify prints `observed_revision` after convergence.
+If the ref moves during a check, review the new tip and repeat the check.
+Use a SHA for reproducibility. Only deploy and up write the root. Changes to
+the root manifest itself or inventory overrides require another deploy.
+The adapter supports one Helm app-of-apps root and its direct children.
 
 For a fork, set `gitops.repository` or pass a credential-free `--repo-url`.
 Private source access for the operator and Argo must be provisioned separately;
@@ -89,7 +127,7 @@ verify/connect when you only want to inspect that rehearsal.
 ## Local monitoring credentials and recovery
 
 Local `deploy` and `up` prepare `observability/observability-grafana-admin`
-before applying the pinned root when the rendered monitoring chart requests
+before applying the root when the rendered monitoring chart requests
 that Secret. On a fresh cluster the CLI generates a random Grafana password.
 On upgrade it copies the two admin keys from `observability-metrics-grafana`
 if present. Future deployments reuse the independent Secret. Argo may prune
@@ -161,7 +199,7 @@ root/declared child source and destination, requested commit reconciliation,
 Synced/Healthy and active Application errors. A paused or unhealthy application
 cannot be accepted merely because its resources exist. The tool does not promote
 Rollouts or change applications during verification. Direct child Applications
-come from the rendered pinned root, so a new application's name need not be added
+come from the rendered root, so a new application's name need not be added
 to Python. It does not probe Services, HTTP routes, application versions or metrics,
 and does not prove business correctness or telemetry ingestion.
 

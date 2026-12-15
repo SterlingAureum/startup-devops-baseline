@@ -14,7 +14,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "delivery"))
 from app_bindings import resolve_bindings
-from common import application_entries
+from common import application_entries, valid_git_revision
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_CONFIG = ROOT / "config/environments.example.yaml"
@@ -134,8 +134,7 @@ def validate_environment(env):
         https_url(gitops["repository"], "gitops.repository")
         text(gitops["root_application"], "gitops.root_application")
         if gitops.get("revision") is not None:
-            require(isinstance(gitops["revision"], str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", gitops["revision"])
-                    and ".." not in gitops["revision"], "Use a branch, tag or full commit SHA")
+            require(valid_git_revision(gitops["revision"]), "Use a branch, tag or full commit SHA")
         require(isinstance(gitops.get("parameters", {}), dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in gitops.get("parameters", {}).items()), "gitops.parameters must map names to string values")
     return env
 

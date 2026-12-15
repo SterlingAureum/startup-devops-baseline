@@ -87,7 +87,7 @@ kubeconfig file and context. It accepts no saved plan as input. Keep patches,
 reports and unrelated working files outside the checkout.
 
 For a local deployment, run this in the repository that owns the GitOps root.
-The example assumes the default kind cluster and a pinned GitOps deployment.
+The example assumes the default kind cluster. Compare the synced SHA with your checkout.
 
 ```bash
 KCFG="$HOME/.kube/startup-devops-baseline/startup-devops-baseline.yaml"
@@ -99,8 +99,16 @@ python3 scripts/delivery/runtime_verify.py --app demo-api --environment local \
   --kubeconfig "$KCFG" --context "$CTX" --timeout 90
 ```
 
-If the local root is pinned to an older commit, inspect the intended revision
-before verifying. A pinned local image override that changes the rendered
+Local checks accept the catalog base branch, the declared root ref or the
+checkout SHA by default. Use `--target-revision main` to require that exact
+tracking configuration. For a feature branch or tag, pass its name with
+`--target-revision`. This option checks the Argo CD source and does not
+select a different checkout. Root and child must agree on the ref and both
+must be Synced at the clean checkout SHA. The report includes the accepted
+refs and the observed target and sync revisions. To also check remote
+freshness, run `python3 scripts/ops/cli.py verify --env local`.
+
+A pinned local image override that changes the rendered
 reference needs its own matching GitOps input. Tag-only images cannot pass
 this digest check.
 
@@ -120,8 +128,8 @@ python3 scripts/delivery/runtime_verify.py --app echo-api --environment aws-dev 
   The command reads Kubernetes resources only. It never changes a context,
   syncs an app, advances a canary or creates a release.
 - Root and child must reconcile the checkout SHA and track the expected
-  resources. Only the selected child must be Healthy. Local sources must pin
-  the commit. Cloud sources must track the configured ref.
+  resources. Only the selected child must be Healthy. Cloud sources must
+  track the configured ref and reject local ref overrides.
 - The controller must observe the generation and all desired replicas must be
   updated, ready and available. Rollouts must be stable and unpaused.
   The verifier uses matchLabels selectors, checks controller UIDs through

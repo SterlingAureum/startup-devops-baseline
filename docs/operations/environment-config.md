@@ -114,7 +114,8 @@ source. Independent rollout timing requires separate release declarations.
 
 The root manifest path is relative to the fetched Git repository, not to the
 inventory file. The first version's Helm placeholders `${repository}` and
-`${revision}` expand to the selected URL and resolved commit. Other parameter
+`${revision}` expand to the selected URL and Git ref. A branch stays a branch.
+Supply a full commit SHA for an immutable snapshot. Other parameter
 strings are literal. Workload/service/probe settings belong in GitOps; VPC,
 node and IAM resource definitions belong in Terraform. Avoid duplicating these
 values in inventory. Future discovered endpoints should come from outputs.
@@ -139,7 +140,7 @@ For a kind entry, run the declaration check before choosing a Git revision.
 Add `--check-inputs` to check the deployment tools on PATH, fetch the revision,
 render the root chart and validate its child Applications. The command uses
 temporary files and can run before the cluster exists. The JSON report on
-stdout includes the resolved commit. Use that SHA with `up` to deploy exactly
+stdout includes the requested ref and resolved commit. Use that SHA with `up` to deploy exactly
 what you checked. Preflight and up resolve the root through the same delivery target.
 
 ```bash

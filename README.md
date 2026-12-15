@@ -34,10 +34,11 @@ python3 scripts/ops/cli.py up --env local --revision YOUR_PUSHED_REF --dry-run
 ```
 
 Real `up` requires Docker, kind, kubectl, Helm, Git and Python 3.10+ with PyYAML.
-It fetches the selected GitOps revision and pins the root and same-repository
-children to that commit. Applications and platform components remain Argo CD's
-responsibility; this path does not build application images or probe business
-HTTP endpoints. The default GitOps declaration uses its existing registry image.
+It checks a fetched commit and preserves the selected Git ref on the root
+and same-repository children. New inventories track `main`. Later merges can
+automatically update or prune resources. Pass `--revision FULL_COMMIT_SHA` to
+pin a snapshot. Argo CD manages the platform and applications. This command
+uses the declared registry image and skips builds and business HTTP checks.
 
 Commands retain a dedicated debug kubeconfig without changing the shared user
 configuration. Explicit `connect` backs up/merges the selected shared config and

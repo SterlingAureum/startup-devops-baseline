@@ -64,6 +64,7 @@ def fixture(rollout=False):
                                             "imageID": "docker-pullable://" + IMAGE}]}
     data = {"root": root, "weather-dev": child, "weather": workload,
             "replicasets": {"items": [rs]}, "pods": {"items": [pod]}}
+    target["expected_refs"] = verify.expected_refs(target, "main", None)
     return target, data
 
 
@@ -86,13 +87,44 @@ class WorkloadVerificationTests(unittest.TestCase):
             verification.require_pass({"kind": "workload-verification", "result": "passed",
                                        "observed": self.check()}, "weather", "aws-dev")
 
-    def test_local_root_and_child_are_pinned(self):
+    def test_local_tracking_and_pins_require_same_ref_and_checkout_commit(self):
         self.target.update(environment="local", target_revision="HEAD")
+        for ref in ("main", "HEAD", REV, "feature/demo", "v1.0.0"):
+            with self.subTest(ref=ref):
+                requested = ref if ref in ("feature/demo", "v1.0.0") else None
+                self.target["expected_refs"] = verify.expected_refs(self.target, "main", requested)
+                for key in ("root", "weather-dev"):
+                    self.data[key]["spec"]["source"]["targetRevision"] = ref
+                observed = self.check()
+                self.assertEqual((observed["target_revision"], observed["sync_revision"]), (ref, REV))
+                for key in ("root", "weather-dev"):
+                    with patch.dict(self.data[key]["status"]["sync"], revision="d" * 40), self.assertRaises(verify.Pending):
+                        self.check()
+                with patch.dict(self.data["weather-dev"]["spec"]["source"], targetRevision="HEAD" if ref == "main" else "main"), \
+                        self.assertRaisesRegex(common.Rejected, "target ref"):
+                    self.check()
+
+    def test_wrong_or_unrequested_ref_and_cloud_override_rejected(self):
+        with self.assertRaises(common.Rejected):
+            verify.expected_refs(self.target, "main", "HEAD")
+        self.target.update(environment="local", target_revision="HEAD")
+        for invalid in ("a" * 40, "--force", "main:other"):
+            with self.assertRaises(common.Rejected):
+                verify.expected_refs(self.target, "main", invalid)
+        self.target["expected_refs"] = verify.expected_refs(self.target, "main", "feature/demo")
         with self.assertRaisesRegex(common.Rejected, "target ref"):
             self.check()
-        for key in ("root", "weather-dev"):
-            self.data[key]["spec"]["source"]["targetRevision"] = REV
-        self.check()
+
+    def test_ref_switch_during_pod_checks_rejected_even_at_same_commit(self):
+        self.target.update(environment="local", target_revision="HEAD")
+        self.target["expected_refs"] = verify.expected_refs(self.target, "main", None)
+        def read(path):
+            if "/pods?" in path:
+                for key in ("root", "weather-dev"):
+                    self.data[key]["spec"]["source"]["targetRevision"] = "HEAD"
+            return lookup(self.data)(path)
+        with self.assertRaisesRegex(common.Rejected, "target ref"):
+            verify.verify_once(read, self.target)
 
     def test_bad_binding_sync_or_revision_rejected(self):
         for name, field, value in (

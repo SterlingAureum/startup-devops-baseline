@@ -1,9 +1,13 @@
 """Offline Kubernetes observations for the read-only verifier."""
 from copy import deepcopy
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import unittest
 from unittest.mock import patch
 
@@ -225,6 +229,41 @@ class WorkloadVerificationTests(unittest.TestCase):
             with self.assertRaises(common.Rejected):
                 verify.select({"gitops_revision": rev, "targets": targets})
 
+    @unittest.skipUnless(shutil.which("kubectl"), "requires kubectl")
+    def test_service_proxy_preserves_exact_paths_on_the_wire(self):
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                requests.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory, HTTPServer(("127.0.0.1", 0), Handler) as server:
+            path = Path(directory) / "config"
+            path.write_text(json.dumps({
+                "apiVersion": "v1", "kind": "Config",
+                "clusters": [{"name": "test", "cluster": {"server": f"http://127.0.0.1:{server.server_port}"}}],
+                "contexts": [{"name": "chosen", "context": {"cluster": "test", "user": "fixture"}}],
+                "users": [{"name": "fixture", "user": {}}],
+            }))
+            get = verify.reader(path, "chosen")
+            prefix = "/api/v1/namespaces/apps/services/weather:http/proxy"
+            paths = [prefix + suffix for suffix in ("/health", "/ready", "/metrics")]
+            thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            thread.start()
+            try:
+                for url in paths:
+                    self.assertEqual(get(url, raw=True), b"ok")
+            finally:
+                server.shutdown()
+                thread.join()
+            self.assertEqual(requests, paths)
+
     def test_explicit_context_get_only_and_no_raw_failure_output(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "config"
@@ -241,6 +280,11 @@ class WorkloadVerificationTests(unittest.TestCase):
                 with self.assertRaisesRegex(common.Rejected, "services/proxy") as error:
                     get("/api/v1/namespaces/apps/services/weather:http/proxy/health", raw=True)
                 self.assertNotIn("private-value", str(error.exception))
+                self.assertNotIn("--request-timeout=15s", run.call_args.args[0])
+                self.assertEqual(run.call_args.kwargs["timeout"], 15)
+                with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("kubectl", 15)), \
+                        self.assertRaises(verify.Pending):
+                    get("/api/v1/namespaces/apps/services/weather:http/proxy/health", raw=True)
                 run.return_value = subprocess.CompletedProcess([], 0, b"x" * (2 * 1024 * 1024 + 1))
                 with self.assertRaisesRegex(common.Rejected, "exceeds"):
                     get("/metrics", raw=True)

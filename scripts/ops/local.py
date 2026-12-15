@@ -13,6 +13,7 @@ import time
 import yaml
 
 from configuration import ROOT, OpsError, load_yaml, repository_path, require
+from common import COMMIT, valid_git_revision
 import connections
 import local_grafana
 
@@ -35,18 +36,38 @@ def source_path(directory, name):
     return path
 
 
+def check_remote(args, commit):
+    """Refuse ambiguous short names and detect movement since the checked fetch."""
+    ref = args.revision
+    if COMMIT.fullmatch(ref):
+        require(commit == ref, "Fetched commit differs from the requested SHA")
+        return
+    names = [ref] if ref == "HEAD" or ref.startswith("refs/") else ["refs/heads/" + ref, "refs/tags/" + ref]
+    output = run(["git", "ls-remote", args.repo_url, *names, names[-1] + "^{}"],
+                 timeout=args.timeout, trace=False).stdout
+    refs = {name: sha for sha, name in (line.split() for line in output.splitlines())}
+    matches = [name for name in names if name in refs]
+    require(matches, f"Remote ref {ref} no longer exists")
+    require(len(matches) == 1, f"Ambiguous branch and tag {ref}. Use a full ref or commit SHA")
+    name = matches[0]
+    tip = refs.get(name + "^{}", refs[name])
+    require(tip == commit, f"Remote {ref} changed since the check ({commit} -> {tip}). "
+            "Retry with the latest revision or deploy the exact SHA.")
+
+
 @contextmanager
 def source(args):
+    require(valid_git_revision(args.revision), "Use a branch, tag or full commit SHA")
     with tempfile.TemporaryDirectory(prefix="baseline-gitops-") as directory:
         run(["git", "init", "-q", directory])
         run(["git", "fetch", "--depth=1", "--no-tags", args.repo_url, args.revision], cwd=directory, timeout=args.timeout)
         commit = run(["git", "rev-parse", "FETCH_HEAD^{commit}"], cwd=directory).stdout.strip()
-        require(re.fullmatch(r"[0-9a-f]{40}", commit), "Expected a full source commit SHA")
+        require(COMMIT.fullmatch(commit), "Expected a full source commit SHA")
         run(["git", "checkout", "--quiet", "--detach", commit], cwd=directory)
         yield commit, Path(directory)
 
 
-def root_application(args, commit, directory):
+def root_application(args, revision, directory):
     doc = load_yaml(source_path(directory, args.root_manifest).read_text())
     require(isinstance(doc, dict) and doc.get("apiVersion") == "argoproj.io/v1alpha1" and doc.get("kind") == "Application", "GitOps root manifest must be one Argo CD Application")
     require(doc.get("metadata", {}).get("name") == args.root_application and doc["metadata"].get("namespace", args.argocd_namespace) == args.argocd_namespace, "GitOps root identity differs from environment configuration")
@@ -55,12 +76,12 @@ def root_application(args, commit, directory):
     require("sources" not in spec and isinstance(spec.get("source"), dict) and spec["source"].get("path"), "Initial lifecycle supports one repository-backed root source")
     require(spec.get("destination", {}).get("server") == "https://kubernetes.default.svc", "GitOps root must target this cluster")
     repository_path(spec["source"]["path"], "root source.path")
-    spec["source"].update({"repoURL": args.repo_url, "targetRevision": commit})
+    spec["source"].update({"repoURL": args.repo_url, "targetRevision": revision})
     if args.parameters:
         helm = spec["source"].setdefault("helm", {})
         parameters = {item["name"]: item for item in helm.get("parameters", [])}
         for name, value in args.parameters.items():
-            value = value.replace("${repository}", args.repo_url).replace("${revision}", commit)
+            value = value.replace("${repository}", args.repo_url).replace("${revision}", revision)
             parameters[name] = {"name": name, "value": value, "forceString": True}
         helm["parameters"] = list(parameters.values())
     return doc
@@ -124,7 +145,7 @@ def render_children(root, directory):
     return children
 
 
-def application_ready(actual, desired):
+def application_ready(actual, desired, commit=None):
     require(not actual.get("metadata", {}).get("deletionTimestamp"), "An expected Application is being deleted")
     require(actual.get("spec", {}).get("destination") == desired["spec"].get("destination"), "Application destination differs from GitOps declaration")
     expected = desired["spec"]["source"]
@@ -137,8 +158,12 @@ def application_ready(actual, desired):
     status = actual.get("status", {})
     require(status.get("sync", {}).get("status") == "Synced" and status.get("health", {}).get("status") == "Healthy", "Application is not Synced and Healthy")
     revision = expected.get("targetRevision", "")
-    if re.fullmatch(r"[0-9a-f]{40}", revision):
-        require(status.get("sync", {}).get("revision") == revision, "Application has not reconciled the requested commit")
+    if COMMIT.fullmatch(revision):
+        require(commit is None or revision == commit, "Application pins a different commit")
+        commit = revision
+    if commit is not None:
+        observed = status["sync"].get("revision")
+        require(observed == commit, f"Expected revision {commit}, observed {observed}")
     require(status.get("operationState", {}).get("phase") != "Running", "Application operation is still running")
     require(not any(str(item.get("type", "")).endswith("Error") for item in status.get("conditions", [])), "Application reports an active error condition")
 
@@ -250,10 +275,11 @@ class Driver:
         with self.kubernetes():
             root = self.root()
         require(root["spec"]["source"].get("repoURL") == self.args.repo_url, "Deployed root repository differs from selected environment")
-        require(re.fullmatch(r"[0-9a-f]{40}", root["spec"]["source"].get("targetRevision", "")), "Deployed root must pin a full commit SHA; deploy a pinned source first")
+        require(valid_git_revision(root["spec"]["source"].get("targetRevision")), "Invalid deployed Git revision")
         return root
 
-    def verify(self, expected_root, children):
+    def verify(self, expected_root, children, commit):
+        source = expected_root["spec"]["source"]
         with self.kubernetes():
             self.kube("wait", "--for=condition=Ready", "node", "--all", f"--timeout={self.args.timeout}s")
             self.argo_ready()
@@ -261,6 +287,7 @@ class Driver:
             deadline = start + self.args.timeout
             previous = None
             next_report = start
+            next_ref_check = start
             while True:
                 try:
                     response = self.kube("-n", self.args.argocd_namespace, "get", "applications.argoproj.io",
@@ -273,15 +300,21 @@ class Driver:
                             pending.append(name + ": not yet present")
                             continue
                         try:
-                            application_ready(live[name], desired)
+                            same_repo = desired["spec"]["source"].get("repoURL") == source["repoURL"]
+                            application_ready(live[name], desired, commit if same_repo else None)
                         except OpsError as error:
                             pending.append(name + ": " + str(error) + " " + application_status(live[name]))
                 except (subprocess.CalledProcessError, KeyError, ValueError) as error:
                     pending = ["Cannot read Argo Applications: " + str(error)]
+                now = time.monotonic()
+                if not pending or now >= next_ref_check:
+                    check_remote(self.args, commit)
+                    next_ref_check = now + 60
                 if not pending:
+                    observed = live[expected_root["metadata"]["name"]]["status"]["sync"]["revision"]
+                    print(f"[ok] target_revision={source['targetRevision']} observed_revision={observed}")
                     print("PASS: kind nodes, Argo controllers and declared GitOps Applications; business runtime checks are separate")
                     return
-                now = time.monotonic()
                 if now >= deadline:
                     raise OpsError("GitOps verification timed out: " + "; ".join(pending))
                 if previous != pending or now >= next_report:

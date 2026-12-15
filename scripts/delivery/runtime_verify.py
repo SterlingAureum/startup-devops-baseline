@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 
 import yaml
 
-from common import COMMIT, DIGEST, Rejected, UniqueLoader, config, git
+from common import COMMIT, DIGEST, Rejected, UniqueLoader, config, git, valid_git_revision
 from gitops import source
 from offline import require
 from runtime_plan import runtime_plan, workload_identity
@@ -71,18 +71,32 @@ def check_object(obj, kind, namespace, name):
     return meta["uid"]
 
 
-def application(get, target, root):
+def expected_refs(target, base_branch, requested):
+    if target["environment"] != "local":
+        require(requested is None, "--target-revision only selects the local GitOps ref")
+        return {target["target_revision"]}
+    if requested is None:
+        return {target["revision"], target["target_revision"], base_branch}
+    require(valid_git_revision(requested), "Expected a local branch, HEAD, tag or full commit SHA")
+    require(not COMMIT.fullmatch(requested) or requested == target["revision"],
+            "The requested SHA differs from the clean checkout")
+    return {requested}
+
+
+def application(get, target, root, required_ref=None):
     cd = target["argocd_namespace"]
     name = target["root_application" if root else "argocd_application"]
     obj = get(resource_path("argoproj.io/v1alpha1", cd, "applications", name))
     uid = check_object(obj, "Application", cd, name)
     src = source(obj)
     destination = obj["spec"]["destination"]
-    expected_ref = target["revision"] if target["environment"] == "local" else target["target_revision"]
+    ref = src.get("targetRevision")
+    allowed = {required_ref} if required_ref is not None else target["expected_refs"]
     require(src["repoURL"] == target["repository"] and src["path"] == target["profile" if root else "source_path"]
-            and src.get("targetRevision") == expected_ref and not destination.get("name")
+            and ref in allowed and not destination.get("name")
             and destination["namespace"] == (cd if root else target["namespace"]),
-            f"Application/{name}: repository, path, target ref or destination differs from plan")
+            f"Application/{name}: repository, path, target ref or destination differs from plan "
+            f"(expected ref {sorted(allowed)}, observed {ref})")
     status = obj.get("status", {})
     sync = status.get("sync", {})
     ready(sync.get("status") == "Synced" and sync.get("revision") == target["revision"],
@@ -100,7 +114,7 @@ def application(get, target, root):
                if (r.get("group"), r["kind"], r.get("namespace"), r["name"]) == managed]
     ready(len(matches) == 1 and matches[0].get("status") == "Synced" and not matches[0].get("requiresPruning"),
           f"Application/{name}: expected a synced {managed[1]}/{managed[3]}")
-    return uid
+    return uid, ref
 
 
 def check_template(template, target):
@@ -186,13 +200,15 @@ def check_pods(get, target, state):
 
 def verify_once(get, target):
     root = application(get, target, True)
-    child = application(get, target, False)
+    _, ref = root
+    child = application(get, target, False, ref)
     state = workload(get, target)
     pods = check_pods(get, target, state)
     # Catch replacement or revision drift while reading ReplicaSets and Pods.
-    ready(workload(get, target) == state and application(get, target, False) == child
-          and application(get, target, True) == root, "Workload or Application changed during verification")
-    return {"workload_uid": state[0], "generation": state[1], "replicas": state[2], "pod_digests": pods}
+    ready(workload(get, target) == state and application(get, target, False, ref) == child
+          and application(get, target, True, ref) == root, "Workload or Application changed during verification")
+    return {"target_revision": ref, "sync_revision": target["revision"],
+            "workload_uid": state[0], "generation": state[1], "replicas": state[2], "pod_digests": pods}
 
 
 def verify(get, target, timeout=0):
@@ -213,6 +229,8 @@ def main():
     for key in ("app", "environment", "context"):
         parser.add_argument("--" + key, required=True)
     parser.add_argument("--profile", help="Exact root source path when multiple profiles match")
+    parser.add_argument("--target-revision", help="Require this exact local Argo CD targetRevision. "
+                        "The checkout SHA is always checked")
     parser.add_argument("--kubeconfig", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=0, help="Seconds to retry pending state (default one sample)")
     args = parser.parse_args()
@@ -222,8 +240,10 @@ def main():
         require(args.timeout >= 0, "Expected a nonnegative timeout")
         cfg = config()
         target = select(runtime_plan(cfg, args.app, args.environment, args.profile))
+        target["expected_refs"] = expected_refs(target, cfg["base_branch"], args.target_revision)
         target["environment_annotation"] = cfg["application"]["environment_annotation"]
-        report.update(profile=target["profile"], gitops_revision=target["revision"], namespace=target["namespace"],
+        report.update(expected_refs=sorted(target["expected_refs"]), profile=target["profile"],
+                      gitops_revision=target["revision"], namespace=target["namespace"],
                       application=target["argocd_application"], workload=target["workload"],
                       expected_image=target["image"]["reference"], source_commit=target["source_commit"])
         observed = verify(reader(args.kubeconfig, args.context), target, args.timeout)

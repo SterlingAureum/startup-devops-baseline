@@ -13,6 +13,13 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 
 
+def valid_git_revision(value):
+    """Allow a single Git ref or commit, never a fetch option or refspec."""
+    return (isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", value))
+            and ".." not in value and not value.endswith(".")
+            and all(part and not part.startswith(".") and not part.endswith(".lock") for part in value.split("/")))
+
+
 class Rejected(ValueError):
     pass
 

@@ -20,6 +20,7 @@ from configuration import (EXAMPLE_CONFIG, ROOT, OpsError, cli_hint, delivery_bi
                            validate_environment)
 from connections import aws_private_path, kubectl_hint, private_path
 import local
+from common import COMMIT
 
 STEPS = {
     "state-bootstrap": ["initialize the shared foundation and export its environment backend"],
@@ -30,12 +31,12 @@ STEPS = {
     "doctor": ["check installed tools"],
     "create": ["create named kind cluster if absent", "save dedicated kubeconfig", "wait for nodes"],
     "install-argocd": ["save dedicated kubeconfig", "install pinned Argo CD", "wait for controllers"],
-    "deploy": ["fetch and pin GitOps source", "render root preflight", "prepare Grafana Secret if requested", "apply root Application"],
+    "deploy": ["resolve GitOps ref and fetch snapshot", "render root preflight", "prepare Grafana Secret if requested", "apply root Application"],
     "status": ["save dedicated kubeconfig", "read nodes and Argo Applications"],
     "verify": ["read deployed root", "fetch target source", "render declared child Applications", "check nodes, Argo and Application convergence"],
     "connect": ["save dedicated kubeconfig", "merge owned kind entries into selected user config", "switch its current-context"],
     "destroy": ["require exact cluster-name confirmation", "delete named kind cluster", "remove dedicated config; retain shared config"],
-    "up": ["fetch and pin GitOps source", "render root preflight", "create", "install-argocd", "deploy", "verify"],
+    "up": ["resolve GitOps ref and fetch snapshot", "render root preflight", "create", "install-argocd", "deploy", "verify"],
 }
 
 
@@ -57,7 +58,7 @@ def parser():
     value.add_argument("--env", action=SelectEnvironment, help="Exact entry name under environments in the selected inventory")
     value.add_argument("--cluster")
     value.add_argument("--repo-url")
-    value.add_argument("--revision", help="Pushed branch/tag/SHA; verify defaults to the deployed pinned commit")
+    value.add_argument("--revision", help="Track a pushed branch, HEAD or tag, or pin a full SHA. Verify defaults to the deployed ref")
     value.add_argument("--timeout", type=int)
     value.add_argument("--http-port", type=int)
     value.add_argument("--https-port", type=int)
@@ -196,21 +197,46 @@ def tools_for(command):
     return ("kind", "kubectl")
 
 
-def children_for(root, directory, args, commit):
+def children_for(root, directory, args):
     children = local.render_children(root, directory)
     delivery_bindings(directory, args.delivery_environment, root, children)
     for child in children:
         source = child["spec"]["source"]
         if source.get("repoURL") == args.repo_url:
-            require(source.get("targetRevision") == commit, "Same-repository child Application must pin the root commit; configure the parent chart's Git revision parameter")
+            require(source.get("targetRevision") == root["spec"]["source"]["targetRevision"],
+                    "Same-repository child Application must track the root ref. Check the parent chart's Git parameter")
     return children
 
 
 def deployment_inputs(args):
     with local.source(args) as (commit, directory):
-        root = local.root_application(args, commit, directory)
-        children = children_for(root, directory, args, commit)
+        root = local.root_application(args, args.revision, directory)
+        children = children_for(root, directory, args)
+        local.check_remote(args, commit)
     return commit, root, children
+
+
+def report_revision(args, commit):
+    print(f"[target] requested_revision={args.revision} resolved_revision={commit}")
+    if not COMMIT.fullmatch(args.revision):
+        print("[info] Argo CD tracks this ref. Later changes may sync and prune resources without another deploy.")
+
+
+def verify_deployed(driver, args, requested_revision):
+    deployed = driver.deployed_root()["spec"]["source"]
+    ref = deployed["targetRevision"]
+    args.revision = requested_revision or ref
+    if args.revision != ref:
+        require(COMMIT.fullmatch(args.revision) and not COMMIT.fullmatch(ref),
+                f"Deployed targetRevision is {ref}, requested {args.revision}. Verify never changes the root")
+    with local.source(args) as (commit, directory):
+        report_revision(args, commit)
+        # A SHA assertion on a tracking root checks the snapshot without changing its ref.
+        root = local.root_application(args, ref, directory)
+        if "helm" in deployed:
+            root["spec"]["source"]["helm"] = deepcopy(deployed["helm"])
+        children = children_for(root, directory, args)
+    driver.verify(root, children, commit)
 
 
 def require_tools(command):
@@ -224,7 +250,8 @@ def kind_preflight(args, selection):
         require_tools("up")
         with redirect_stdout(sys.stderr):
             commit, root, children = deployment_inputs(args)
-        report.update(inputs_checked=True, resolved_revision=commit, root_application=root["metadata"]["name"],
+        report.update(inputs_checked=True, requested_revision=args.revision, resolved_revision=commit,
+                      root_application=root["metadata"]["name"],
                       child_applications=[child["metadata"]["name"] for child in children])
     print(json.dumps(report, indent=2))
 
@@ -415,7 +442,7 @@ def dispatch(args, local_only):
             if args.dry_run:
                 steps = ["validate selected kind environment"]
                 if args.check_inputs:
-                    steps.extend(["check deployment tools", "fetch and pin GitOps source", "render root and validate child Applications"])
+                    steps.extend(["check deployment tools", "resolve GitOps ref and fetch snapshot", "render root and validate child Applications"])
                 print(json.dumps({**selection, "command": "preflight", "steps": steps, "executed": False}, indent=2))
             else:
                 kind_preflight(args, selection)
@@ -438,32 +465,25 @@ def dispatch(args, local_only):
             print("Required tools are installed; runtime/network readiness is checked during commands")
         elif args.command in ("up", "deploy"):
             commit, root, children = deployment_inputs(args)
+            report_revision(args, commit)
             if args.command == "up":
                 driver.create()
                 driver.install()
+                local.check_remote(args, commit)
             driver.deploy(root, children)
             if args.command == "deploy":
                 meta = root["metadata"]
-                print(f"[ok] {args.env}/deploy Applied Application {meta['namespace']}/{meta['name']} at {commit[:8]}.")
+                print(f"[ok] {args.env}/deploy Applied Application {meta['namespace']}/{meta['name']} with targetRevision={args.revision}.")
                 print(f"[info] {args.env}/deploy Argo CD reconciles in the background. Run verify to wait for readiness.")
-                hint = cli_hint("verify", args.env, args.config)
+                hint = cli_hint("verify", args.env, args.config) + ["--revision", args.revision]
                 for option, value in verify_overrides:
                     if value is not None:
                         hint.extend([option, str(value)])
                 print("[next] " + shlex.join(hint))
                 return 0
-            driver.verify(root, children)
+            driver.verify(root, children, commit)
         elif args.command == "verify":
-            deployed = driver.deployed_root()
-            args.revision = requested_revision or deployed["spec"]["source"]["targetRevision"]
-            with local.source(args) as (commit, directory):
-                root = local.root_application(args, commit, directory)
-                # Preserve deployed Helm inputs (including an older local demo
-                # image) when checking an existing environment without redeploying.
-                if "helm" in deployed["spec"]["source"]:
-                    root["spec"]["source"]["helm"] = deepcopy(deployed["spec"]["source"]["helm"])
-                children = children_for(root, directory, args, commit)
-                driver.verify(root, children)
+            verify_deployed(driver, args, requested_revision)
         elif args.command == "install-argocd":
             driver.install()
         else:

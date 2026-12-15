@@ -311,8 +311,77 @@ class GitOpsTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(configuration.OpsError):
                 local.application_ready(actual, desired)
 
+    def test_tracking_requires_synced_commit_but_external_chart_keeps_its_version(self):
+        desired = application()
+        desired["spec"]["source"]["targetRevision"] = "main"
+        local.application_ready(desired, desired, COMMIT)
+        with self.assertRaisesRegex(configuration.OpsError, "observed"):
+            local.application_ready(desired, desired, "b" * 40)
+        chart = application("chart", "1.2.3")
+        chart["spec"]["source"]["repoURL"] = "https://charts.example.invalid"
+        driver = local.Driver(args("verify", "--revision", "main"))
+        result = subprocess.CompletedProcess([], 0, json.dumps({"items": [desired, chart]}), "")
+        with patch.object(driver, "kubernetes", return_value=nullcontext()), patch.object(driver, "kube", return_value=result), \
+                patch.object(local, "check_remote") as check, redirect_stdout(io.StringIO()) as log:
+            driver.verify(desired, [chart], COMMIT)
+            check.assert_called_once_with(driver.args, COMMIT)
+            self.assertIn("observed_revision=" + COMMIT, log.getvalue())
+
+    def test_verify_uses_live_ref_or_asserts_sha_without_changing_tracking(self):
+        for requested in (None, "feature/check", COMMIT):
+            value = args()
+            root = application("root")
+            root["spec"]["source"]["targetRevision"] = "feature/check"
+            with patch.object(local, "Driver") as driver, patch.object(local, "source", return_value=nullcontext((COMMIT, ROOT))), \
+                    patch.object(cli, "children_for", return_value=[]), redirect_stdout(io.StringIO()):
+                driver.deployed_root.return_value = root
+                cli.verify_deployed(driver, value, requested)
+                self.assertEqual(value.revision, requested or "feature/check")
+                expected, _, commit = driver.verify.call_args.args
+                self.assertEqual(expected["spec"]["source"]["targetRevision"], "feature/check")
+                self.assertEqual(commit, COMMIT)
+                driver.deploy.assert_not_called()
+                with self.assertRaisesRegex(configuration.OpsError, "Deployed targetRevision"):
+                    cli.verify_deployed(driver, value, "main")
+
+    def test_invalid_live_ref_is_not_fetched(self):
+        value = args()
+        driver = local.Driver(value)
+        root = application("root")
+        root["spec"]["source"].update(repoURL=value.repo_url, targetRevision="--upload-pack=bad")
+        with patch.object(driver, "kubernetes", return_value=nullcontext()), patch.object(driver, "root", return_value=root), \
+                self.assertRaisesRegex(configuration.OpsError, "Invalid deployed"):
+            driver.deployed_root()
+
+    def test_real_git_tracking_tag_peeling_ref_collision_and_movement(self):
+        with tempfile.TemporaryDirectory() as path, redirect_stdout(io.StringIO()):
+            def git(*command):
+                return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=t@example.invalid",
+                                                *command], cwd=path, text=True).strip()
+            git("init", "-q", "-b", "main")
+            git("commit", "--allow-empty", "-qm", "initial")
+            first = git("rev-parse", "HEAD")
+            git("tag", "-a", "v1.0.0", "-m", "first")
+            git("switch", "-q", "-c", "feature/next")
+            git("commit", "--allow-empty", "-qm", "next")
+            second = git("rev-parse", "HEAD")
+            value = args("deploy")
+            value.repo_url = Path(path).as_uri()
+            for ref, sha in (("main", first), ("v1.0.0", first), (first, first), ("HEAD", second), ("feature/next", second)):
+                value.revision = ref
+                with self.subTest(ref=ref), local.source(value) as (commit, _):
+                    self.assertEqual(commit, sha)
+                    local.check_remote(value, commit)
+            git("commit", "--allow-empty", "-qm", "moved")
+            with self.assertRaisesRegex(configuration.OpsError, "changed since"):
+                local.check_remote(value, second)
+            git("tag", "main")
+            value.revision = "main"
+            with self.assertRaisesRegex(configuration.OpsError, "Ambiguous"):
+                local.check_remote(value, first)
+
     def test_verify_reads_only_nodes_argo_and_applications(self):
-        driver = local.Driver(args())
+        driver = local.Driver(args("verify", "--revision", COMMIT))
         root = application("startup-devops-root")
         child = application()
         def kube(*command, **kwargs):
@@ -321,13 +390,13 @@ class GitOpsTests(unittest.TestCase):
                 return subprocess.CompletedProcess([], 0, json.dumps({"items": [root, child]}), "")
             return subprocess.CompletedProcess([], 0, "", "")
         with patch.object(driver, "kubernetes", return_value=nullcontext()), patch.object(driver, "kube", side_effect=kube) as read, redirect_stdout(io.StringIO()):
-            driver.verify(root, [child])
+            driver.verify(root, [child], COMMIT)
         commands = [call.args for call in read.call_args_list]
         self.assertFalse(any("--raw" in command or "pods" in command or "demo-api" in command for command in commands))
         self.assertTrue(any("node" in command for command in commands))
 
     def test_verify_reports_changes_heartbeat_and_timeout_with_drift(self):
-        driver = local.Driver(args("verify", "--timeout", "70", "--verbose"))
+        driver = local.Driver(args("verify", "--timeout", "70", "--verbose", "--revision", COMMIT))
         root = application("startup-devops-root")
         child = application("monitoring")
         live = deepcopy(child)
@@ -347,7 +416,7 @@ class GitOpsTests(unittest.TestCase):
             clock[0] += seconds
         with patch.object(driver, "kubernetes", return_value=nullcontext()), patch.object(driver, "kube", side_effect=kube), patch.object(local.time, "monotonic", side_effect=lambda: clock[0]), patch.object(local.time, "sleep", side_effect=sleep), redirect_stdout(io.StringIO()) as log:
             with self.assertRaisesRegex(configuration.OpsError, "timed out.*monitoring.*drift=Deployment/grafana"):
-                driver.verify(root, [child])
+                driver.verify(root, [child], COMMIT)
         self.assertEqual(log.getvalue().count("[wait]"), 3)
         self.assertIn("health=Healthy", log.getvalue())
         self.assertIn("lastSyncReason=InsufficientCPU", log.getvalue())
@@ -378,39 +447,46 @@ class GitOpsTests(unittest.TestCase):
                     driver.return_value.deploy.assert_called_once_with(root, [])
                     driver.return_value.verify.assert_not_called()
                     lines = output.getvalue().splitlines()
-                    self.assertIn("Applied Application argocd/example-root at " + COMMIT[:8], lines[-3])
+                    self.assertIn("Applied Application argocd/example-root with targetRevision=main", lines[-3])
                     self.assertIn("wait for readiness", lines[-2])
                     self.assertTrue(lines[-1].startswith("[next] "))
                     self.assertEqual(shlex.split(lines[-1][7:]),
-                                     configuration.cli_hint("verify", "local", inventory) + overrides)
+                                     configuration.cli_hint("verify", "local", inventory) + ["--revision", "main"] + overrides)
 
     def test_source_preflight_failure_does_not_create_cluster(self):
         with patch.object(cli.shutil, "which", return_value="/fixture/tool"), patch.object(local, "source", side_effect=configuration.OpsError("missing source")), patch.object(local, "Driver") as driver, redirect_stderr(io.StringIO()):
             self.assertEqual(cli.main(["--config", str(EXAMPLE_CONFIG), "up", "--revision", "main"]), 1)
             driver.return_value.create.assert_not_called()
 
-    def test_up_only_bootstraps_and_hands_off_to_gitops(self):
+    @patch.object(local, "check_remote")
+    def test_up_only_bootstraps_and_hands_off_to_gitops(self, check_remote):
         root = application("startup-devops-root")
         with patch.object(cli.shutil, "which", return_value="/fixture/tool"), patch.object(local, "source", return_value=nullcontext((COMMIT, ROOT))), patch.object(local, "root_application", return_value=root), patch.object(cli, "children_for", return_value=[application()]), patch.object(local, "Driver") as driver_class, redirect_stdout(io.StringIO()):
             self.assertEqual(cli.main(["--config", str(EXAMPLE_CONFIG), "up", "--revision", "main"]), 0)
             calls = [call[0] for call in driver_class.return_value.method_calls]
             self.assertEqual(calls, ["create", "install", "deploy", "verify"])
+            self.assertEqual(check_remote.call_count, 2)
+            self.assertEqual(driver_class.return_value.verify.call_args.args[-1], COMMIT)
 
     @unittest.skipUnless(shutil.which("helm"), "Helm required for real render")
-    def test_default_root_renders_all_children_at_pinned_commit(self):
-        value = args("deploy", "--revision", "main")
-        root = local.root_application(value, COMMIT, ROOT)
-        children = cli.children_for(root, ROOT, value, COMMIT)
-        self.assertGreater(len(children), 1)
-        for child in children:
-            if child["spec"]["source"]["repoURL"] == value.repo_url:
-                self.assertEqual(child["spec"]["source"]["targetRevision"], COMMIT)
+    def test_root_and_same_repo_children_preserve_requested_ref(self):
+        for ref in ("main", "HEAD", "feature/one", "v1.2.3", COMMIT):
+            with self.subTest(ref=ref):
+                value = args("deploy", "--revision", ref)
+                root = local.root_application(value, value.revision, ROOT)
+                self.assertEqual(root["spec"]["source"]["targetRevision"], ref)
+                children = cli.children_for(root, ROOT, value)
+                local_sources = [app["spec"]["source"] for app in children
+                                 if app["spec"]["source"]["repoURL"] == value.repo_url]
+                self.assertTrue(local_sources)
+                self.assertEqual({s["targetRevision"] for s in local_sources}, {ref})
+                self.assertTrue(any(app["spec"]["source"]["targetRevision"] != ref for app in children))
 
     @unittest.skipUnless(shutil.which("helm"), "Helm required for real render")
     def test_monitoring_requests_bootstrap_credentials(self):
         value = args("deploy", "--revision", "main")
-        root = local.root_application(value, COMMIT, ROOT)
-        children = cli.children_for(root, ROOT, value, COMMIT)
+        root = local.root_application(value, value.revision, ROOT)
+        children = cli.children_for(root, ROOT, value)
         child = next(child for child in children if child["metadata"]["name"] == "monitoring")
         grafana = child["spec"]["source"]["helm"]["valuesObject"]["grafana"]
         self.assertEqual(grafana["admin"], {"existingSecret": "observability-grafana-admin",
@@ -429,7 +505,7 @@ class GitOpsTests(unittest.TestCase):
         demo = test_demo_api.local
         old_root = demo.root_application(demo.parser().parse_args(["deploy", "--revision", "main"]), COMMIT)
         value = args()
-        children = cli.children_for(old_root, ROOT, value, COMMIT)
+        children = cli.children_for(old_root, ROOT, value)
         child = next(child for child in children if child["metadata"]["name"] == "demo-api")
         params = {item["name"]: item["value"] for item in child["spec"]["source"]["helm"]["parameters"]}
         self.assertEqual(params["image.tag"], "local-" + COMMIT[:12])
@@ -456,7 +532,7 @@ class GitOpsTests(unittest.TestCase):
             value.parameters = {}
             with local.source(value) as (commit, checkout):
                 self.assertEqual(commit, expected)
-                fetched = local.root_application(value, commit, checkout)
+                fetched = local.root_application(value, value.revision, checkout)
                 children = local.render_children(fetched, checkout)
                 self.assertEqual([child["metadata"]["name"] for child in children], ["custom-workload"])
                 self.assertFalse((checkout / "apps/demo-api").exists())
@@ -483,6 +559,7 @@ class GitOpsTests(unittest.TestCase):
                     self.assertEqual(report["environment"], "workstation")
                     self.assertEqual(report["delivery_environment"], "custom-apps")
                     self.assertEqual(report["gitops_root"], "root.yaml")
+                    self.assertEqual(report["requested_revision"], "HEAD")
                     self.assertEqual(report["resolved_revision"], expected)
                     self.assertEqual(report["child_applications"], ["custom-workload"])
                 with redirect_stderr(io.StringIO()):

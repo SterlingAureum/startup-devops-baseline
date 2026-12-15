@@ -96,7 +96,7 @@ python3 scripts/delivery/flow.py bindings
   manifest and all consuming profiles. An empty `consumers` list is valid
   while preparing the first image or running checks only.
 - `bindings` shows each rendered child, destination, source revision and
-  rendered images. The local CLI pins the chosen commit during deployment.
+  rendered images. The local CLI preserves the selected Git ref on the root and its children.
   A local and an AWS child can share one folder. A change reaches each
   cluster when it reconciles a revision containing that change.
 - On pull requests CI compares the proposed tree with the base. Review

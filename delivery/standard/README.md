@@ -10,7 +10,8 @@ restores an old workflow.
 
 `delivery checks` starts on PRs, main pushes and manual dispatch. The final
 required check is **delivery quality-gates**. It requires the router, current
-repository checks/secret scan and unit tests, plus every applicable app test,
+repository checks/secret scan, template comparison for the event commit and
+unit tests, plus every applicable app test,
 render, platform or Terraform job. PRs always check promotion policy. A required
 job that is skipped, failed or cancelled cannot pass the aggregate.
 
@@ -28,7 +29,9 @@ scanning still run. Archives are included in secret scanning.
 For an offline review of versioned shared templates, see
 [Check shared template versions](../examples/template-integrity/README.md).
 The example is isolated from the active application roots and requires no
-per-app lock fields.
+per-app lock fields. New shared versions stay closed during the rollout.
+See [Template merge protection](../examples/template-integrity/protection.md)
+for the independent review boundary, disposable tests and ruleset audit.
 
 ### Additional Kustomize applications
 

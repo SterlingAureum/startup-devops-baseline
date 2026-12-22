@@ -11,41 +11,60 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("ci_result", ROOT / "scripts/checks/ci_result.py")
 ci = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ci)
+SHA = "a" * 40
 
 
 def results():
     value = {name: {"result": "success"} for name in ("route", "repository", "unit")}
+    value["template-integrity"] = {"result": "success", "outputs": {"checked_sha": SHA}}
     value.update({name: {"result": "skipped"} for name in ("application", "render", "platform", "iac", "promotion")})
     value["route"]["outputs"] = {"additional_tasks": "[]", "tests": "false", "render": "false", "platform": "false", "iac": "false", "environments": "[]"}
     return value
 
 
 class AggregateTests(unittest.TestCase):
+    def test_template_check_must_succeed_for_this_commit_on_every_event(self):
+        for event in ("push", "pull_request", "workflow_dispatch"):
+            value = results()
+            value["promotion"]["result"] = "success"
+            ci.validate(value, event, SHA)
+            job = value.pop("template-integrity")
+            with self.assertRaises(ValueError):
+                ci.validate(value, event, SHA)
+            for state in ("skipped", "cancelled", "failure", "neutral", "timed_out", "unknown", None):
+                value["template-integrity"] = {**job, "result": state}
+                with self.subTest(event=event, state=state), self.assertRaises(ValueError):
+                    ci.validate(value, event, SHA)
+            for outputs in ({}, {"checked_sha": "b" * 40}):
+                value["template-integrity"] = {**job, "outputs": outputs}
+                with self.subTest(event=event, outputs=outputs), self.assertRaises(ValueError):
+                    ci.validate(value, event, SHA)
+
     def test_documentation_push_can_skip_inapplicable_work(self):
-        ci.validate(results(), "push")
+        ci.validate(results(), "push", SHA)
 
     def test_applicable_job_cannot_be_skipped(self):
         for output, job in (("tests", "application"), ("render", "render"), ("platform", "platform"), ("iac", "iac")):
             value = results()
             value["route"]["outputs"][output] = "true"
             value["route"]["outputs"]["environments"] = '["local"]'
-            with self.subTest(job=job), self.assertRaises(ValueError): ci.validate(value, "push")
+            with self.subTest(job=job), self.assertRaises(ValueError): ci.validate(value, "push", SHA)
             value[job]["result"] = "success"
-            ci.validate(value, "push")
+            ci.validate(value, "push", SHA)
 
     def test_selected_additional_app_requires_success(self):
         value = results()
         value["route"]["outputs"]["additional_tasks"] = '[{"app":"echo-api"}]'
         with self.assertRaises(ValueError):
-            ci.validate(value, "push")
+            ci.validate(value, "push", SHA)
         value["additional-apps"] = {"result": "success"}
-        ci.validate(value, "push")
+        ci.validate(value, "push", SHA)
 
     def test_pr_always_requires_promotion_policy_check(self):
         value = results()
-        with self.assertRaises(ValueError): ci.validate(value, "pull_request")
+        with self.assertRaises(ValueError): ci.validate(value, "pull_request", SHA)
         value["promotion"]["result"] = "success"
-        ci.validate(value, "pull_request")
+        ci.validate(value, "pull_request", SHA)
 
     def test_missing_route_and_cancelled_checks_are_rejected(self):
         for mutation in ("missing-output", "cancelled", "mandatory-skip", "empty-matrix"):
@@ -56,7 +75,7 @@ class AggregateTests(unittest.TestCase):
             else:
                 value["route"]["outputs"]["render"] = "true"
                 value["render"]["result"] = "success"
-            with self.subTest(mutation=mutation), self.assertRaises(ValueError): ci.validate(value, "push")
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError): ci.validate(value, "push", SHA)
 
 
 class TerraformEntrypointTests(unittest.TestCase):

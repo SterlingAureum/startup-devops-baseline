@@ -146,6 +146,6 @@ these roots. The record is `delivery/template-locks/<id>.json`.
   admits a static subset and rejects unrecognized input mechanisms.
   It does not render or execute candidate code.
 
-This is a local review tool. Enforcing approvals, verifying trusted
-publisher identity and making this a mandatory merge check are separate
-platform controls.
+The [merge protection guide](protection.md) covers the mandatory CI
+comparison, independent approval and import policy, and remaining hosted
+rehearsal before opening these roots for publication.

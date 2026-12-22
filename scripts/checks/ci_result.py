@@ -2,13 +2,17 @@
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 
-def validate(results, event):
-    mandatory = {"route", "repository", "unit"}
+def validate(results, event, sha):
+    mandatory = {"route", "repository", "unit", "template-integrity"}
     if any(results.get(name, {}).get("result") != "success" for name in mandatory):
         raise ValueError("A mandatory check did not complete successfully")
+    checked = results["template-integrity"].get("outputs", {}).get("checked_sha")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or sha == "0" * 40 or checked != sha:
+        raise ValueError("Template verification did not cover this event commit")
     outputs = results["route"].get("outputs", {})
     applicable = set(mandatory)
     for output, job in (("tests", "application"), ("render", "render"), ("platform", "platform"), ("iac", "iac")):
@@ -42,7 +46,7 @@ def validate(results, event):
 
 if __name__ == "__main__":
     try:
-        validate(json.loads(os.environ["RESULTS"]), os.environ["GITHUB_EVENT_NAME"])
+        validate(json.loads(os.environ["RESULTS"]), os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_SHA"])
     except (KeyError, TypeError, ValueError) as error:
         sys.exit(str(error))
     print("All applicable current delivery checks passed")

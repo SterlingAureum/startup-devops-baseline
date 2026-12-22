@@ -278,10 +278,80 @@ jobs:
           python3 scripts/delivery/promotion_check.py --base "$BASE" --head "$(git rev-parse HEAD)" \
             --proposal-branch="$GITHUB_HEAD_REF"
 
+  template-integrity:
+    name: delivery template-integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      checked_sha: ${{ steps.compare.outputs.checked_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Compare the event snapshot with the protected baseline
+        id: compare
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GIT_NO_REPLACE_OBJECTS: '1'
+          GIT_NO_LAZY_FETCH: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_WORKSPACE/candidate"
+          cd "$RUNNER_TEMP"
+          git_read() { git -C "$repo" "$@"; }
+          main=$(git_read rev-parse --verify refs/remotes/origin/main)
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$(git_read rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              [[ "$GITHUB_BASE_REF" == main && "$GITHUB_REF" =~ ^refs/pull/[0-9]+/merge$ ]]
+              [[ "$BASE" == "$main" && "$PR_HEAD" =~ ^[a-f0-9]{40}$ ]]
+              [[ "$(git_read rev-list -1 --parents "$GITHUB_SHA")" == "$GITHUB_SHA $BASE $PR_HEAD" ]]
+              ;;
+            push)
+              [[ "$GITHUB_REF" == refs/heads/main && "$BASE" =~ ^[a-f0-9]{40}$ && "$BASE" != "$GITHUB_SHA" ]]
+              git_read merge-base --is-ancestor "$BASE" "$GITHUB_SHA"
+              ;;
+            workflow_dispatch)
+              BASE="$main"
+              if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+                [[ "$GITHUB_SHA" == "$main" ]]
+                BASE=$(git_read rev-parse --verify "$main^1")
+              fi
+              ;;
+            *) exit 1 ;;
+          esac
+
+          # Only trusted blobs and the isolated dependency directory are importable.
+          trusted=$(mktemp -d)
+          for file in common.py template_inputs.py template_integrity.py; do
+            git_read show "$BASE:scripts/delivery/$file" > "$trusted/$file"
+          done
+          python3 -I -m pip install --only-binary=:all: --target "$trusted/deps" PyYAML==6.0.3
+          python3 -I - "$trusted" "$repo" "$BASE" "$GITHUB_SHA" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          trusted, repo, base, head = sys.argv[1:]
+          sys.path[:0] = [trusted, trusted + "/deps"]
+          import template_integrity
+          result = template_integrity.inspect(Path(repo), "compare", base=base, head=head)
+          print(json.dumps(result, sort_keys=True))
+          if (result.get("base") != base or result.get("head") != head or result["issues"]
+                  or result["status"] not in ("empty", "unchanged")):
+              sys.exit("Template changes require an independent publication or import gate")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("checked_sha=" + head, file=output)
+          PY
+
   quality-gates:
     name: delivery quality-gates
     if: always()
-    needs: [route, repository, unit, application, additional-apps, render, platform, iac, promotion]
+    needs: [route, repository, unit, application, additional-apps, render, platform, iac, promotion, template-integrity]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

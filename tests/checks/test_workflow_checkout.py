@@ -51,7 +51,8 @@ class WorkflowCheckoutTests(unittest.TestCase):
         results = {name: {"result": "success"} for name in ("route", "repository", "unit")}
         results.update({name: {"result": "skipped"} for name in ("application", "render", "platform", "iac", "promotion")})
         results["route"]["outputs"] = {"additional_tasks": "[]", "tests": "false", "render": "false", "platform": "false", "iac": "false", "environments": "[]"}
-        environment = {**os.environ, "RESULTS": json.dumps(results), "GITHUB_EVENT_NAME": "push"}
+        results["template-integrity"] = {"result": "success", "outputs": {"checked_sha": "a" * 40}}
+        environment = {**os.environ, "RESULTS": json.dumps(results), "GITHUB_EVENT_NAME": "push", "GITHUB_SHA": "a" * 40}
         with tempfile.TemporaryDirectory() as directory:
             command = ["python3", "scripts/checks/ci_result.py"]
             missing = subprocess.run(command, cwd=directory, env=environment, capture_output=True, text=True)

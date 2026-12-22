@@ -146,6 +146,6 @@ these roots. The record is `delivery/template-locks/<id>.json`.
   admits a static subset and rejects unrecognized input mechanisms.
   It does not render or execute candidate code.
 
-The [merge protection guide](protection.md) covers the mandatory CI
-comparison, independent approval and import policy, and remaining hosted
-rehearsal before opening these roots for publication.
+The [merge protection guide](protection.md) explains the two standard
+Actions checks, independent owner review, import rehearsal and optional
+external check. Publishing new shared versions remains closed by default.

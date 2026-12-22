@@ -33,19 +33,94 @@ complete the isolated rehearsal below and review an explicit cutover of
 the closed workflow, including the main-push recheck. Never change the
 aggregate to ignore a missing result.
 
-## Independent enforcement
+## Standard protection for a shared repository
 
-A PR can propose edits to its own workflow and aggregate. A GitHub Actions
-App ID alone cannot identify the trusted workflow implementation. Keep
-the verifier and admission policy in a separately controlled installation.
-Require a dedicated GitHub App check named `trusted template admission`
-from that App's numeric ID before enabling shared releases. Do not issue
-its credentials to repository jobs. The App and hosted rules require
-separate deployment. This repository includes the decision function
-and a local Git rehearsal, with no registered App or running service.
+Use GitHub Actions and independent code-owner review. No custom GitHub
+App, service or extra secret is needed for this profile. Keep the existing
+personal ruleset for a single-maintainer demo. A single author cannot
+supply their own independent approval.
 
-Use `scripts/checks/template_admission.py` from that reviewed installation.
-The controller calls `admit` with these inputs.
+| Required check | Expected source | Evidence to inspect |
+| --- | --- | --- |
+| `delivery quality-gates` | GitHub Actions (15368) | Explicit success for every applicable job and the exact comparison SHA |
+| `delivery template-integrity` | GitHub Actions (15368) | Baseline, event SHA and comparison of immutable versions |
+
+A source binding identifies GitHub Actions. It cannot distinguish one
+Actions workflow from another. A PR can edit its own workflow or aggregate.
+Owners must review changes to workflows, CODEOWNERS, rules, verifier code,
+tests and release policy. Keep those edits separate from publication.
+Inspect the run for the current merge and the final pushed tree. Recompute
+after a base change, a new push, a rerun or a dismissed review.
+
+Generate a disabled proposal and audit a separate export of the active rule.
+
+```bash
+python3 scripts/checks/template_protection.py > proposed.json
+python3 scripts/checks/template_protection.py --audit exported.json
+```
+
+Both commands run offline. Use the detailed repository ruleset export
+with administrator visibility. Check the exact branch scope, merge-only
+policy, owner and last-push approval, stale review dismissal, resolved
+threads, strict up-to-date checks and empty bypass list. Keep other
+required checks in place. Use `--branch` for a literal sandbox branch
+in both commands and adapt the workflow's target consistently.
+The audit checks configuration. Verify actual reviewer eligibility,
+check provenance and enforcement separately on the host.
+
+## Rehearse before activation
+
+Run the tests from the repository root. They use disposable Git repositories,
+a receive hook outside the candidate checkout and simulated host facts.
+
+```bash
+python3 -m unittest tests.checks.test_ci tests.checks.test_template_workflow \
+  tests.checks.test_template_admission tests.checks.test_template_protection -v
+```
+
+1. Use an isolated repository with the reviewed verifier on the protected
+   baseline and an eligible second owner. Confirm review coverage for the
+   controls above and all template, component and lock paths.
+2. Preserve the original settings. Review the disabled proposal, enable the
+   approved sandbox rules and audit the resulting export. Never replace
+   unrelated checks or change live release rules as part of a rehearsal.
+3. Record one clean, approved merge and the actual push recheck. Exercise
+   failed, cancelled, skipped, missing and wrong-source checks, changed
+   controls, stale approvals, moved bases and bypass restrictions. Distinguish
+   a failed comparison from a host refusal. Record the run, parents, tree
+   and branch tip for each case.
+4. Compare two proposals for the same new ID against one baseline. Check
+   each against a pinned publisher snapshot, including a conflicting version
+   with a recomputed lock. After the first reviewed merge, compare the
+   second again against the new protected tip. A matching import still
+   requires review. A changed published ID or a publisher mismatch fails.
+   Isolated fixture paths need a separate comparison. A passing empty-root
+   check provides no evidence about those fixtures.
+5. Verify the personal examples still render. Restore temporary settings
+   after the exercise. Keep shared publication closed until a reviewed
+   release path verifies the approved source, tests and final tree. Stop
+   publication on mismatch and revert policy changes through review.
+
+## Optional enterprise check
+
+For teams that need an independently operated decision outside repository
+workflows, an external GitHub App can report `trusted template admission`.
+This adds a third required check. Register and operate the provider separately
+before adopting this profile. Keep its credentials outside repository jobs.
+Use the dedicated App ID in both commands. The audit flags an existing
+admission check when its expected App ID is omitted.
+
+```bash
+python3 scripts/checks/template_protection.py --app-id "$ADMISSION_APP_ID" > extended.json
+python3 scripts/checks/template_protection.py --app-id "$ADMISSION_APP_ID" --audit exported.json
+```
+
+The repository supplies a read-only decision function and local tests.
+It does not deploy an App or publish checks. Selecting this profile leaves
+the ordinary workflow closed to new releases.
+
+Use `scripts/checks/template_admission.py` from a separately controlled
+installation. The controller calls `admit` with these inputs.
 
 - Use a fresh full Git mirror with the target `refs/heads/main`. Bind the
   target repository ID, trusted evidence issuer ID, base, PR head and
@@ -72,55 +147,9 @@ The controller calls `admit` with these inputs.
   Emit explicit failure for failed, cancelled or skipped validation. Recheck
   the base, head, review and result immediately before an atomic update.
   On GitHub require strict up-to-date checks and verify the actual push
-  separately. A GitHub-generated final merge commit can have a different
+  separately. A GitHub final merge commit can have a different
   SHA from the test merge. Compare the approved tree with the final tree
   before exporting it. Stop downstream publication on a mismatch.
-
-## Rehearse before activation
-
-Run the tests from the repository root. They use disposable Git repositories,
-a receive hook outside the candidate checkout and simulated host facts.
-
-```bash
-python3 -m unittest tests.checks.test_ci tests.checks.test_template_workflow \
-  tests.checks.test_template_admission tests.checks.test_template_protection -v
-```
-
-1. In a dedicated sandbox, install the trusted verifier, two independent
-   writers with eligible code owners and the dedicated check provider.
-   Confirm ownership for templates, components, records, workflows,
-   verifier, tests and CODEOWNERS itself. A single maintainer cannot
-   independently approve their own PR. Keep personal defaults intact.
-2. Generate the disabled proposal below. Review its exact branch scope,
-   merge-only policy, owner review, last-push approval, stale dismissal,
-   strict checks, issuer IDs and empty bypass list. Do not replace existing
-   protections. Activate only on the approved sandbox target and inspect
-   the detailed ruleset export with admin visibility.
-3. Prove one clean merge. Attempt failure, cancellation, skipped and missing
-   jobs, a same-name check from the wrong source, edited checker or owners,
-   a stale review after a new push, a moved base, a direct push and an
-   administrator bypass. Record actual refusal, PR and check links and the
-   unchanged branch tip for each negative case.
-4. In the controlled publication lane, race two different contents for one
-   new ID. Require the second proposal to compare again. Verify a matching
-   first import succeeds and a mismatched or unverified import fails.
-   Recheck the final tree and verify that the personal examples still render.
-5. Preserve the original rules and restore the sandbox after the exercise.
-   Obtain separate human review for any live rule or workflow cutover.
-   On failure keep publication closed, preserve existing required checks
-   and revert the policy change through a reviewed PR.
-
-```bash
-python3 scripts/checks/template_protection.py --app-id "$ADMISSION_APP_ID" > proposed.json
-python3 scripts/checks/template_protection.py --app-id "$ADMISSION_APP_ID" --audit exported.json
-```
-
-The generator writes JSON to stdout and never calls GitHub. The audit
-expects one detailed, active repository ruleset for `refs/heads/main`.
-Use `--branch` for a literal sandbox branch in both commands and adapt the
-isolated workflow's target consistently. The audit detects profile drift.
-It cannot verify installation ownership, live check provenance, reviewer
-eligibility or actual enforcement. Retain hosted test evidence separately.
 
 GitHub references include [PR merge events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request),
 [required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks),

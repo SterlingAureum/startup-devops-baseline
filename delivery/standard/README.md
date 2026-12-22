@@ -30,8 +30,10 @@ For an offline review of versioned shared templates, see
 [Check shared template versions](../examples/template-integrity/README.md).
 The example is isolated from the active application roots and requires no
 per-app lock fields. New shared versions stay closed during the rollout.
-See [Template merge protection](../examples/template-integrity/protection.md)
-for the independent review boundary, disposable tests and ruleset audit.
+The [shared repository profile](../examples/template-integrity/protection.md)
+pairs `delivery quality-gates` and `delivery template-integrity` with
+independent code-owner review. A separately operated GitHub App is optional.
+The personal ruleset stays unchanged. The generator and audit run offline.
 
 ### Additional Kustomize applications
 

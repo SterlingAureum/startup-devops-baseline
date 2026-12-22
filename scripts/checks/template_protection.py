@@ -6,16 +6,19 @@ import re
 
 ACTIONS_ID = 15368
 ADMISSION = "trusted template admission"
+_STANDARD = object()
 
 
-def profile(app_id, branch="main"):
-    if type(app_id) is not int or app_id <= 0 or app_id == ACTIONS_ID:
-        raise ValueError("Supply the independently managed GitHub App ID")
+def profile(app_id=_STANDARD, branch="main"):
+    """Omit app_id for Actions and owner review. Reject invalid explicit IDs."""
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", branch):
         raise ValueError("Expected one literal branch name")
     checks = [{"context": name, "integration_id": ACTIONS_ID}
               for name in ("delivery quality-gates", "delivery template-integrity")]
-    checks.append({"context": ADMISSION, "integration_id": app_id})
+    if app_id is not _STANDARD:
+        if type(app_id) is not int or app_id <= 0 or app_id == ACTIONS_ID:
+            raise ValueError("Supply the independently managed GitHub App ID")
+        checks.append({"context": ADMISSION, "integration_id": app_id})
     return {
         "name": "template-admission-" + branch,
         "target": "branch",
@@ -57,7 +60,10 @@ def audit(actual, expected):
         for key, value in rule.get("parameters", {}).items():
             observed = params.get(key)
             if key == "required_status_checks" and isinstance(observed, list):
-                # Require one unambiguous source for each of the three contexts.
+                # Preserve unrelated required checks. Verify every managed context.
+                if (any(item["context"] == ADMISSION for item in observed)
+                        and not any(check["context"] == ADMISSION for check in value)):
+                    errors.append(ADMISSION + " (specify --app-id to verify)")
                 for check in value:
                     bindings = [item.get("integration_id") for item in observed if item["context"] == check["context"]]
                     if len(bindings) != 1 or type(bindings[0]) is not int or bindings[0] != check["integration_id"]:
@@ -69,7 +75,8 @@ def audit(actual, expected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app-id", type=int, required=True, help="Dedicated admission App ID, not an installation ID")
+    parser.add_argument("--app-id", type=int, default=_STANDARD,
+                        help="Also require trusted template admission from this dedicated GitHub App ID")
     parser.add_argument("--branch", default="main")
     parser.add_argument("--audit", type=Path, help="Detailed single-ruleset JSON exported by a repository admin")
     args = parser.parse_args()
@@ -83,7 +90,8 @@ def main():
             parser.exit(1, "Ruleset mismatch in " + ", ".join(errors) + "\n")
     except (OSError, KeyError, TypeError, ValueError, AttributeError) as error:
         parser.error(str(error))
-    print("Exported ruleset matches the template admission profile")
+    mode = "standard" if args.app_id is _STANDARD else "extended"
+    print(f"Exported ruleset matches the {mode} template protection profile")
 
 
 if __name__ == "__main__":

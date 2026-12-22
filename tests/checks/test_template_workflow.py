@@ -116,8 +116,10 @@ class TemplateWorkflowTests(unittest.TestCase):
         self.assertEqual(result["status"], "rejected")
         self.assertTrue(result["issues"])
 
-    def test_valid_new_assets_require_independent_admission(self):
+    def test_valid_new_assets_stay_closed_pending_review(self):
         self.git("update-ref", "refs/remotes/origin/main", self.empty)
         self.base = self.empty
         self.merge()
         self.assertEqual(self.compare(allowed=False)["status"], "review_required")
+        self.assertEqual(self.compare(allowed=False, GITHUB_EVENT_NAME="push",
+                                      GITHUB_REF="refs/heads/main")["status"], "review_required")

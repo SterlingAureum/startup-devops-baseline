@@ -196,6 +196,50 @@ even on success. Workload resources, image changes and live health are
 outside this preview. Keep using `bindings` and `runtime-plan` for their
 existing checks. The preview writes no Actions outputs and schedules no jobs.
 
+## Preview rendered resource changes
+
+Add `--resources` to render each supported child from both trees with the
+same local tools. For example, from a feature branch with an up-to-date
+`origin/main`, create a separate base worktree outside the repository.
+
+```bash
+git worktree add --detach ../delivery-impact-base origin/main
+python3 scripts/delivery/flow.py impact --resources --base-dir ../delivery-impact-base
+git worktree remove ../delivery-impact-base
+```
+
+Review the JSON in this order.
+
+1. Check `status` and `issues`. A failed render, unsupported scope or duplicate
+   owner makes the total unknown (`null`, exit 1). For a broken base, verify
+   the repair against a known good snapshot. Partial results can still
+   identify changes elsewhere.
+2. Inspect `resources.targets`. Each row represents an app, environment
+   and root profile with a binding change, resource change or unresolved
+   comparison. `changed_targets` counts only rendered object changes.
+   A child rename can require handoff even with zero changed objects.
+3. Match objects by API group, kind, effective namespace and name. A
+   namespace move appears as removal and addition. API version changes
+   stay on the same object. Review the old cleanup settings before
+   assuming a removed declaration will delete a live resource.
+4. Compare `recommended` with `planned`. An additional app check can
+   validate a shared directory without scheduling runtime acceptance for
+   either consumer. `runtime_selected` refers to the standard push route.
+   Repository settings and environment policy still apply.
+
+The PR unit job shows an advisory summary using the route job's actual
+selection. The preview step does not change required checks. In a local
+Git checkout the CLI estimates the same selection against a clean base,
+including current worktree changes. If the base is an archive or the
+commit is unavailable, `planned` and `runtime_selected` are `null`.
+
+The comparison covers the baseline's Helm and plain Kustomize sources,
+including local shared bases. It reports object identities and structural
+field paths without raw values, patches or renderer diagnostics.
+Use pinned local inputs. External bases, plugins, missing chart dependencies
+and unknown resource kinds need separate review. The preview cannot
+verify live drift, admission changes or immutable template versions.
+
 ## Inspect the expected runtime image
 
 After attaching the app, list its consumers or select a specific profile:

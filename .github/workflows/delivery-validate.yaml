@@ -89,6 +89,19 @@ jobs:
         with:
           version: v3.18.6
       - run: python3 -m pip install -r scripts/ops/requirements-preflight.txt
+      - name: Preview application resource changes
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 4
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          DELIVERY_IMPACT_ROUTE: ${{ toJSON(needs.route.outputs) }}
+        shell: bash
+        run: |
+          base_dir="$(mktemp -d)"
+          trap 'rm -rf "$base_dir"' EXIT
+          git archive "$PR_BASE" | tar -x -C "$base_dir"
+          python3 scripts/delivery/flow.py impact --resources --base-dir "$base_dir" --summary
       - name: Check registered app bindings and shared deployment paths
         if: needs.route.outputs.bindings == 'true'
         env:

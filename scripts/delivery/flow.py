@@ -12,12 +12,13 @@ import tempfile
 import yaml
 
 import additional_apps
-from binding_impact import binding_impact
+from binding_impact import INPUT_ERRORS, binding_impact
 from binding_report import report_bindings
 from app_release import merge_policy, propose_dev, stale_build, summary
 from common import (COMMIT, DIGEST, IDENTITY_FIELDS, ROOT, Rejected, UniqueLoader, config, emit_output,
                     fingerprint, git, identity, load_yaml, promotion_chain, promotion_source, release, repo_path, run)
 from gitops import render_environment
+from resource_impact import resource_impact, write_summary
 from runtime_plan import runtime_plan
 from verification import require_pass, verified_report
 
@@ -101,6 +102,35 @@ def changed_paths(base, head):
     result = run(["git", "diff", "--no-renames", "--name-only", "-z", base, head, "--"],
                  cwd=ROOT, capture_output=True).stdout
     return [path for path in result.split("\0") if path]
+
+
+def preview_plan(base):
+    """Use the PR route job directly, or estimate its selection for a local checkout."""
+    fields = ("application", "publish_apps", "tests", "bindings", "iac", "platform",
+              "environments", "additional_tasks", "runtime_targets")
+    try:
+        if os.getenv("DELIVERY_IMPACT_ROUTE"):
+            route = json.loads(os.environ["DELIVERY_IMPACT_ROUTE"])
+            return {"source": "pr_route", "standard_app": route["application_id"],
+                    **{key: json.loads(route[key]) for key in fields}}
+        if not (base / ".git").exists() or not (ROOT / ".git").exists():
+            return None
+        if git("-C", str(base.resolve()), "status", "--porcelain"):
+            return None
+        revision = git("-C", str(base.resolve()), "rev-parse", "HEAD")
+        if not COMMIT.fullmatch(revision):
+            return None
+        paths = set()
+        for args in (["diff", "--no-renames", "--name-only", "-z", revision, "--"],
+                     ["ls-files", "--others", "--exclude-standard", "-z"]):
+            paths.update(run(["git", *args], cwd=ROOT, capture_output=True).stdout.split("\0"))
+        cfg = config()
+        route = classify(sorted(paths - {""}), cfg, base=revision)
+        return {"source": "local_estimate", "standard_app": cfg["application"]["release_name"],
+                **{key: route[key] for key in fields}}
+    except INPUT_ERRORS:
+        # An archive or a base commit absent from this clone still supports rendering.
+        return None
 
 
 def platform_check():
@@ -342,6 +372,8 @@ def main():
     bindings.add_argument("--base-dir", type=Path, help="Compare with a PR base checkout")
     impact = sub.add_parser("impact", help="Compare registrations and rendered GitOps bindings offline")
     impact.add_argument("--base-dir", type=Path, required=True, help="Base checkout to compare with this tree")
+    impact.add_argument("--resources", action="store_true", help="Compare rendered objects and show CI selection")
+    impact.add_argument("--summary", action="store_true", help="Append a resource preview to GITHUB_STEP_SUMMARY")
     plan = sub.add_parser("runtime-plan", help="Show expected workloads from GitOps without cluster access")
     plan.add_argument("--app", help="Registered application name")
     plan.add_argument("--environment", help="Consuming delivery environment")
@@ -360,7 +392,13 @@ def main():
     pr.add_argument("--commit")
     args = parser.parse_args()
     if args.command == "impact":
-        report = binding_impact(args.base_dir)
+        if args.summary and (not args.resources or not os.getenv("GITHUB_STEP_SUMMARY")):
+            parser.error("--summary requires --resources and GITHUB_STEP_SUMMARY")
+        report = (resource_impact(args.base_dir, plan=preview_plan(args.base_dir))
+                  if args.resources else binding_impact(args.base_dir))
+        if args.summary:
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
+                write_summary(report, stream)
         print(json.dumps(report, indent=2))
         return 0 if report["status"] == "complete" else 1
     try:

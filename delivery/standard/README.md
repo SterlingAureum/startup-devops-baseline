@@ -25,6 +25,11 @@ Ordinary documentation and `archive/` changes do not rebuild the app or replay
 historical validators. Repository syntax/entrypoint checks, tests and secret
 scanning still run. Archives are included in secret scanning.
 
+For an offline review of versioned shared templates, see
+[Check shared template versions](../examples/template-integrity/README.md).
+The example is isolated from the active application roots and requires no
+per-app lock fields.
+
 ### Additional Kustomize applications
 
 For a personal fork, follow [Add and release your app](../examples/personal-app.md).

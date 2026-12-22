@@ -1,0 +1,5 @@
+apiVersion: v2
+name: http-service
+type: application
+description: Shared HTTP Deployment and Service for rendering tests
+version: 1.0.0

@@ -1,0 +1,9 @@
+appName: ""
+image:
+  repository: ""
+  digest: ""
+probe:
+  path: /health
+  periodSeconds: 10
+extraEnv: []
+replicas: 1

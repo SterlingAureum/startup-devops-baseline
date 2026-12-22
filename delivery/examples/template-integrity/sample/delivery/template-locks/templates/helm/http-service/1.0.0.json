@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "id": "templates/helm/http-service/1.0.0",
+  "tree_sha256": "sha256:87a25c652b2e6981a797c77845af36b90ad933f755cfe0d7bf4694c4981063b9",
+  "dependencies": [],
+  "closure_sha256": "sha256:86e43a04e7f87bc5ecf4326dacfad473fbfd60a551f4169fe29929ebbd739518"
+}

@@ -1,0 +1,6 @@
+dependencies:
+- name: http-service
+  repository: file://../../../../templates/helm/http-service/1.0.0
+  version: 1.0.0
+digest: sha256:77583ccd9dba9de7199c44d15e3320f812824852b39892657d6aea6375bd86c2
+generated: "2026-12-22T11:51:58.505653389+08:00"

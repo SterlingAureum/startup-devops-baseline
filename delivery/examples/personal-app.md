@@ -164,6 +164,38 @@ the existing quality gate. AWS preflight shows `additional_bindings`
 for its selected profile. Local preflight with `--check-inputs` verifies
 the fetched revision.
 
+## Preview registration and binding changes
+
+Run this from the proposed checkout with a separate trusted base checkout.
+For a PR, compare the base with the proposed merge result. Both checkouts
+must include the GitOps roots, application folders and delivery catalog.
+
+```bash
+python3 scripts/delivery/flow.py impact --base-dir /path/to/base-checkout
+```
+
+The command renders both sets of roots offline with Helm and kubectl. The
+JSON lists changed additional app registrations and compares child
+Applications for both the standard app and additional apps. Rows pair by
+environment, root source path and app ID. A profile is a possible deployment
+target. The command cannot tell which profiles are running.
+
+- `unregistered_still_bound` means the root still declares a child after
+  its registration disappeared. Restore the descriptor or review ownership.
+- `detached` retains the previous required flag, finalizers and prune
+  settings. `last_binding_removed` means no other declaration was found
+  across the catalog. Check retention and live resources before retirement.
+- `path_changed`, `application_changed` and `project_changed` distinguish
+  directory moves, child renames and Argo CD project changes.
+- `status: unknown` returns exit code 1. Inspect `issues` and its `side`.
+  Result lists may be partial or `null`. If only the base is broken, compare
+  the repair with a known good snapshot and verify the live state.
+
+Exit code 0 means the binding comparison completed. Review the changes
+even on success. Workload resources, image changes and live health are
+outside this preview. Keep using `bindings` and `runtime-plan` for their
+existing checks. The preview writes no Actions outputs and schedules no jobs.
+
 ## Inspect the expected runtime image
 
 After attaching the app, list its consumers or select a specific profile:

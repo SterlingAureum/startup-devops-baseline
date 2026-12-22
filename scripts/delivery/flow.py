@@ -12,6 +12,7 @@ import tempfile
 import yaml
 
 import additional_apps
+from binding_impact import binding_impact
 from binding_report import report_bindings
 from app_release import merge_policy, propose_dev, stale_build, summary
 from common import (COMMIT, DIGEST, IDENTITY_FIELDS, ROOT, Rejected, UniqueLoader, config, emit_output,
@@ -339,6 +340,8 @@ def main():
     render.add_argument("--environment", required=True)
     bindings = sub.add_parser("bindings", help="Inspect registered apps across rendered GitOps roots")
     bindings.add_argument("--base-dir", type=Path, help="Compare with a PR base checkout")
+    impact = sub.add_parser("impact", help="Compare registrations and rendered GitOps bindings offline")
+    impact.add_argument("--base-dir", type=Path, required=True, help="Base checkout to compare with this tree")
     plan = sub.add_parser("runtime-plan", help="Show expected workloads from GitOps without cluster access")
     plan.add_argument("--app", help="Registered application name")
     plan.add_argument("--environment", help="Consuming delivery environment")
@@ -356,6 +359,10 @@ def main():
     pr.add_argument("--image")
     pr.add_argument("--commit")
     args = parser.parse_args()
+    if args.command == "impact":
+        report = binding_impact(args.base_dir)
+        print(json.dumps(report, indent=2))
+        return 0 if report["status"] == "complete" else 1
     try:
         cfg = config()
         if args.command == "classify":

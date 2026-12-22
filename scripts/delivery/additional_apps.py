@@ -11,7 +11,7 @@ from common import DIGEST, Rejected, UniqueLoader, git, load_yaml, repo_path, ru
 LIMIT_RANGE = "platform/security/namespace-guardrails/startup-apps/limit-range.yaml"
 
 
-def app_roots(cfg):
+def app_roots(cfg, *, tree=None):
     roots = {}
     for name, entry in cfg.get("additional_apps", {}).items():
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
@@ -35,13 +35,14 @@ def app_roots(cfg):
         deployments = entry.get("deployments")
         if not deployments or not isinstance(deployments, dict):
             raise Rejected(f"{name}: configure at least one deployment")
+        app_dir = repo_path(root, tree).resolve()
         for env, path in deployments.items():
             if env not in cfg["environments"] or not isinstance(path, str) or not path:
                 raise Rejected(f"{name}: invalid deployment {env}")
-            directory = repo_path(root + path).resolve()
-            if directory == repo_path(root).resolve() or not directory.is_relative_to(repo_path(root).resolve()):
+            directory = repo_path(root + path, tree).resolve()
+            if directory == app_dir or not directory.is_relative_to(app_dir):
                 raise Rejected(f"{name}: deployment must be a subdirectory of the app")
-            if not directory.is_dir() or path != directory.relative_to(repo_path(root).resolve()).as_posix():
+            if not directory.is_dir() or path != directory.relative_to(app_dir).as_posix():
                 raise Rejected(f"{name}: invalid deployment directory {path}")
         if "publish" in entry:
             policy = entry["publish"]
@@ -52,7 +53,7 @@ def app_roots(cfg):
                 raise Rejected(f"{name}: publish.environment must be the registered dev target")
             if policy.get("merge_policy", "manual") not in ("auto", "manual"):
                 raise Rejected(f"{name}: merge_policy must be manual or auto")
-            target = repo_path(root + deployments[env])
+            target = repo_path(root + deployments[env], tree)
             filename = policy.get("manifest", "workload.yaml")
             if not isinstance(filename, str) or not filename:
                 raise Rejected(f"{name}: expected a release manifest file")
@@ -62,7 +63,7 @@ def app_roots(cfg):
             if manifest.resolve() != manifest or not manifest.is_file():
                 raise Rejected(f"{name}: expected a release manifest in {target}")
             for other, folder in deployments.items():
-                sibling = repo_path(root + folder)
+                sibling = repo_path(root + folder, tree)
                 if other != env and (target.is_relative_to(sibling) or sibling.is_relative_to(target)):
                     raise Rejected(f"{name}: give the publish target its own deployment directory")
         roots[name] = root

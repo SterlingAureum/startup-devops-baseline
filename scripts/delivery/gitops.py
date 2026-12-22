@@ -93,8 +93,8 @@ def render_root(cfg, environment, manifest, database_mode=None):
     return render_standard(cfg, environment, root, children, database_mode)[0]
 
 
-def render_standard(cfg, environment, root, children, database_mode=None):
-    """Keep the effective child and validated workload alongside the rendered chart."""
+def standard_child(cfg, environment, root, children):
+    """Validate the Helm binding independently of the workload render."""
     env = cfg["environments"][environment]
     app = cfg["application"]
     src = source(root)
@@ -112,6 +112,14 @@ def render_standard(cfg, environment, root, children, database_mode=None):
             or child_src["path"] != app["chart"] or child["spec"]["destination"]["namespace"] != app["namespace"]
             or options.get("releaseName", env["application"]) != app["release_name"] or files != expected_files):
         raise Rejected(f"{environment}: child Git source, Helm identity or ordered values files differ from the delivery contract")
+    return child
+
+
+def render_standard(cfg, environment, root, children, database_mode=None):
+    """Keep the effective child and validated workload alongside the rendered chart."""
+    env = cfg["environments"][environment]
+    app = cfg["application"]
+    child = standard_child(cfg, environment, root, children)
     text = render_chart(child)
     workload = validate(list(yaml.load_all(text, Loader=UniqueLoader)), environment, app["namespace"],
                         app["metrics_required"], app["environment_annotation"])

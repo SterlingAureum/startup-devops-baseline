@@ -9,6 +9,14 @@ def check_field(label, field, expected, observed):
         raise Rejected(f"{label}: expected {field} {expected!r}, got {observed!r}")
 
 
+def candidate_apps(names, environment, name, path):
+    parts = Path(path).parts
+    candidates = {name, name.removesuffix("-" + environment)} & names
+    if len(parts) >= 2 and parts[0] == "apps" and parts[1] in names:
+        candidates.add(parts[1])
+    return candidates
+
+
 def resolve_bindings(cfg, environment, root, children, tree):
     """Match by directory or conventional child name. An app can be staged before attachment."""
     entries = cfg.get("additional_apps", {})
@@ -23,10 +31,7 @@ def resolve_bindings(cfg, environment, root, children, tree):
         spec = child["spec"]
         src = spec.get("source") or {}
         path = src.get("path") or ""
-        parts = Path(path).parts
-        candidates = {name, name.removesuffix("-" + environment)} & entries.keys()
-        if len(parts) >= 2 and parts[0] == "apps" and parts[1] in entries:
-            candidates.add(parts[1])
+        candidates = candidate_apps(entries.keys(), environment, name, path)
         if not candidates:
             continue
         label = f"{profile} Application/{name}"

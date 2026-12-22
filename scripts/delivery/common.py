@@ -45,12 +45,13 @@ def load_yaml(path):
     return yaml.load(Path(path).read_text(), Loader=UniqueLoader)
 
 
-def config(path=DEFAULT_CONFIG):
+def config(path=DEFAULT_CONFIG, *, tree=None):
+    tree = ROOT if tree is None else tree
     value = json.loads(Path(path).read_text())
     if value.get("base_branch") != "main":
         raise Rejected("This first workflow adapter supports protected main only")
     for item in [value["application"]["directory"], value["application"]["chart"]]:
-        repo_path(item)
+        repo_path(item, tree)
     for name, env in value["environments"].items():
         stage = env.get("runtime_stage")
         if stage is not None and (stage not in ("dev", "test", "prod") or not env["release"]
@@ -60,8 +61,8 @@ def config(path=DEFAULT_CONFIG):
             raise Rejected("The standard production target requires the prod runtime stage")
     if value["application"].get("merge_policy", "manual") not in ("manual", "auto"):
         raise Rejected("application.merge_policy must be manual or auto")
-    value["additional_apps"] = application_entries(value, path, ROOT)
-    promotion_chain(value)
+    value["additional_apps"] = application_entries(value, path, tree)
+    promotion_chain(value, tree=tree)
     return value
 
 
@@ -83,7 +84,7 @@ def application_entries(value, path, tree):
     return entries
 
 
-def promotion_chain(cfg):
+def promotion_chain(cfg, *, tree=None):
     """Resolve ordered release targets for the standard personal or enterprise path."""
     stages = cfg.get("promotion")
     if not isinstance(stages, dict) or set(stages) not in ({"dev", "test"}, {"dev", "test", "prod"}):
@@ -95,7 +96,7 @@ def promotion_chain(cfg):
             if not isinstance(target, str) or cfg["environments"].get(target, {}).get("runtime_stage") != stage:
                 raise Rejected(f"promotion.{stage} must select a delivery target with runtime_stage {stage}")
             targets.append(target)
-    paths = [repo_path(env["release"]).resolve() for env in cfg["environments"].values() if env["release"]]
+    paths = [repo_path(env["release"], tree).resolve() for env in cfg["environments"].values() if env["release"]]
     if len(paths) != len(set(paths)):
         raise Rejected("Delivery environments must have distinct release files")
     return targets

@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "id": "components/kustomize/echo-format/1.0.0",
+  "tree_sha256": "sha256:147e8924379498c1a3cafff8090ff0da267af8232504d18bce5cf7f144ef0360",
+  "dependencies": [],
+  "closure_sha256": "sha256:90b0970cdcac93aaf7702dc7c147da17f07d91af9aadb07950f37390f0b6370b"
+}

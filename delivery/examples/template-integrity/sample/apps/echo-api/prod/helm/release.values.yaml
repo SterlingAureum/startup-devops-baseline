@@ -1,0 +1,4 @@
+workload:
+  image:
+    repository: registry.example.invalid/example/echo-api
+    digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

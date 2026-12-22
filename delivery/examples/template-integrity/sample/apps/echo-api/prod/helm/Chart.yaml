@@ -1,0 +1,10 @@
+apiVersion: v2
+name: http-binding
+description: Fixed Argo CD source path. No local templates.
+type: application
+version: 0.1.0
+dependencies:
+- name: http-service
+  alias: workload
+  version: 1.0.0
+  repository: file://../../../../templates/helm/http-service/1.0.0

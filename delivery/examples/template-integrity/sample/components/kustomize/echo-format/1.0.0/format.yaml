@@ -1,0 +1,12 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workload
+spec:
+  template:
+    spec:
+      containers:
+        - name: app
+          env:
+            - name: ECHO_FORMAT
+              value: plain

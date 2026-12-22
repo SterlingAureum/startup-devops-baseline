@@ -1,0 +1,8 @@
+workload:
+  appName: echo-api
+  probe:
+    path: /health
+    periodSeconds: 10
+  extraEnv:
+  - name: ECHO_FORMAT
+    value: plain

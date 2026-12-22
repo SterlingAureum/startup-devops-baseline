@@ -90,15 +90,15 @@ def profile_bindings(cfg, env, root, children, tree, names, context, issues):
                 resolve_bindings(dict(cfg, additional_apps={app: entry}), env, root, [child], tree)
             record = declaration(root, child, tree)
             record.update(registered=registered, required=required)
-            # Compare repository changes without disclosing the URL or Helm overrides.
-            records[app] = (record, child["spec"]["source"]["repoURL"])
+            # Keep render inputs private. Only the declaration enters the report.
+            records[app] = (record, child)
         except INPUT_ERRORS:
             issues.append({**context, "app": app, "reason": "invalid_binding"})
             records[app] = None
     return records
 
 
-def inventory(cfg, tree, names, side, issues):
+def inventory(cfg, tree, names, side, issues, render):
     records, profiles, failed = {}, set(), set()
     try:
         specs = list(parent_specs(cfg))
@@ -108,7 +108,7 @@ def inventory(cfg, tree, names, side, issues):
     for env, manifest, transition, _ in specs:
         context = {"side": side, "environment": env, "manifest": manifest}
         try:
-            root, children = render_parent(cfg, env, manifest, tree=tree, transition=transition)
+            root, children = render(cfg, env, manifest, tree=tree, transition=transition)
             profile = root["spec"]["source"]["path"]
             context["profile"] = profile
             if (env, profile) in profiles:
@@ -137,8 +137,8 @@ def binding_changes(before, after, failed):
         env, profile, app = key
         if (key in before and before[key] is None) or (key in after and after[key] is None):
             continue
-        old, old_repo = before.get(key, (None, None))
-        new, new_repo = after.get(key, (None, None))
+        old, old_child = before.get(key, (None, None))
+        new, new_child = after.get(key, (None, None))
         if env in failed and (old is None or new is None):
             # An unreadable profile could hide the other half of a move.
             continue
@@ -150,7 +150,7 @@ def binding_changes(before, after, failed):
                 changes.append("last_binding_removed")
         else:
             changes = [field + "_changed" for field in old if old[field] != new[field]]
-            if old_repo != new_repo:
+            if old_child["spec"]["source"]["repoURL"] != new_child["spec"]["source"]["repoURL"]:
                 changes.append("repository_changed")
             if old["registered"] and not new["registered"]:
                 changes.remove("registered_changed")
@@ -161,7 +161,8 @@ def binding_changes(before, after, failed):
     return rows
 
 
-def binding_impact(base, current=ROOT):
+def compare_bindings(base, current, *, render=None):
+    render = render or render_parent
     report = {"schema_version": 1, "mode": "offline", "scope": "bindings",
               "status": "unknown", "registrations": None, "bindings": None, "issues": []}
     issues = report["issues"]
@@ -175,17 +176,21 @@ def binding_impact(base, current=ROOT):
         except INPUT_ERRORS:
             issues.append({"side": side, "reason": "invalid_catalog_or_registration"})
     if issues:
-        return report
+        return report, None
     old = configs["base"][0]["additional_apps"]
     new = configs["current"][0]["additional_apps"]
     report["registrations"] = registration_changes(old, new)
     names = old.keys() | new.keys()
-    before, failed_base = inventory(*configs["base"], names, "base", issues)
-    after, failed_current = inventory(*configs["current"], names, "current", issues)
+    before, failed_base = inventory(*configs["base"], names, "base", issues, render)
+    after, failed_current = inventory(*configs["current"], names, "current", issues, render)
     if before is None or after is None:
-        return report
+        return report, None
     changes = binding_changes(before, after, failed_base | failed_current)
     report["bindings"] = None if issues and not changes else changes
     if not issues:
         report["status"] = "complete"
-    return report
+    return report, (before, after, failed_base | failed_current)
+
+
+def binding_impact(base, current=ROOT):
+    return compare_bindings(base, current)[0]

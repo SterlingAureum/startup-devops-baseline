@@ -13,6 +13,88 @@ import template_protection as protection
 
 
 class TemplateProtectionTests(unittest.TestCase):
+    def test_governance_changes_review_requirements_only(self):
+        team = protection.profile()
+        self.assertEqual(team, protection.profile(governance="team"))
+        for mode, count in (("solo", 0), ("team", 1), ("enterprise", 2)):
+            with self.subTest(mode=mode):
+                proposed = protection.profile(governance=mode)
+                review = proposed["rules"][2]["parameters"]
+                self.assertEqual(review["required_approving_review_count"], count)
+                for key in ("require_last_push_approval", "dismiss_stale_reviews_on_push", "require_code_owner_review"):
+                    self.assertIs(review[key], count > 0)
+                self.assertEqual(review["allowed_merge_methods"], ["merge"])
+                self.assertTrue(review["required_review_thread_resolution"])
+                self.assertEqual(proposed["enforcement"], "disabled")
+                self.assertEqual(proposed["bypass_actors"], [])
+                self.assertEqual(proposed["conditions"], team["conditions"])
+                self.assertEqual(proposed["rules"][:2], team["rules"][:2])
+                self.assertEqual(proposed["rules"][-1], team["rules"][-1])
+                active = dict(proposed, enforcement="active")
+                for target in protection.APPROVALS:
+                    issues = protection.audit(active, protection.profile(governance=target))
+                    self.assertEqual(bool(issues), target != mode)
+        for invalid in ("", "auto", "personal", "Team", None):
+            with self.assertRaises(ValueError):
+                protection.profile(governance=invalid)
+
+    def test_solo_rejects_extra_reviewers_and_hidden_bypass(self):
+        expected = protection.profile(governance="solo")
+        observed = dict(deepcopy(expected), enforcement="active")
+        parameters = observed["rules"][2]["parameters"]
+        parameters["required_reviewers"] = []
+        self.assertEqual(protection.audit(observed, expected), [])
+        for reviewers in ([{"minimum_approvals": 1}], None, False):
+            parameters["required_reviewers"] = reviewers
+            self.assertIn("pull_request.required_reviewers", protection.audit(observed, expected))
+        parameters["required_reviewers"] = []
+        parameters["required_approving_review_count"] = False
+        self.assertIn("pull_request.required_approving_review_count", protection.audit(observed, expected))
+        for mode in ("always", "pull_requests_only", None):
+            changed = dict(observed, current_user_can_bypass=mode)
+            self.assertIn("current_user_can_bypass", protection.audit(changed, expected))
+
+    def test_higher_profile_needs_a_new_active_export_and_preserves_check_sources(self):
+        for source, target in (("solo", "team"), ("team", "enterprise")):
+            active = dict(protection.profile(202, governance=source), enforcement="active")
+            proposed = protection.profile(202, governance=target)
+            self.assertTrue(protection.audit(active, proposed))
+            self.assertTrue(protection.audit(proposed, proposed))
+            upgraded = deepcopy(active)
+            upgraded["rules"][2] = deepcopy(proposed["rules"][2])
+            self.assertEqual(protection.audit(upgraded, proposed), [])
+            self.assertEqual(active["rules"][-1], upgraded["rules"][-1])
+            self.assertTrue(protection.audit(upgraded, protection.profile(governance=target)))
+            checks = upgraded["rules"][-1]["parameters"]["required_status_checks"]
+            for item in checks:
+                original = item.pop("integration_id")
+                self.assertIn(item["context"], protection.audit(upgraded, proposed))
+                item["integration_id"] = original
+
+    def test_operator_selects_profile_and_repository_on_the_command_line(self):
+        command = [sys.executable, str(ROOT / "scripts/checks/template_protection.py")]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "export.json"
+            for mode in ("solo", "team", "enterprise"):
+                args = [*command, "--profile", mode]
+                item = json.loads(subprocess.check_output(args))
+                self.assertEqual(item, protection.profile(governance=mode))
+                item.update(enforcement="active", source_type="Repository", source="example/lab")
+                path.write_text(json.dumps(item))
+                audit = [*args, "--audit", str(path), "--repository"]
+                subprocess.run([*audit, "example/lab"], check=True, capture_output=True)
+                for origin in ("example/other", "other/lab", "lab", ""):
+                    result = subprocess.run([*audit, origin], capture_output=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(result.stdout)
+                del item["source_type"]
+                path.write_text(json.dumps(item))
+                self.assertEqual(subprocess.run([*audit, "example/lab"], capture_output=True).returncode, 1)
+        for extra in (["--profile", "auto"], ["--repository", "example/lab"]):
+            result = subprocess.run(command + extra, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(result.stdout)
+
     def test_standard_requires_both_actions_checks_and_owner_review(self):
         expected = protection.profile()
         self.assertEqual(expected["enforcement"], "disabled")

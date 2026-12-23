@@ -146,6 +146,6 @@ these roots. The record is `delivery/template-locks/<id>.json`.
   admits a static subset and rejects unrecognized input mechanisms.
   It does not render or execute candidate code.
 
-This is a local review tool. Enforcing approvals, verifying trusted
-publisher identity and making this a mandatory merge check are separate
-platform controls.
+The [merge protection guide](protection.md) explains the two standard
+Actions checks, independent owner review, import rehearsal and optional
+external check. Publishing new shared versions remains closed by default.

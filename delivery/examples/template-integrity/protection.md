@@ -155,3 +155,42 @@ GitHub references include [PR merge events](https://docs.github.com/en/actions/r
 [required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks),
 [available rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
 and [secure workflow use](https://docs.github.com/en/actions/reference/security/secure-use).
+
+## Rehearse a reviewed batch
+
+The optional [batch checker](../../../scripts/checks/template_release.py)
+evaluates a publication or first import in an isolated, protected repository.
+It does not change the default workflow or register a service. The ordinary
+workflow above continues to block every new ID. This helper returns technical
+evidence only. Keep the host review rule in force.
+
+1. Use a separate policy change to bind the destination, permitted sources,
+   release roles and approved batches. Review that change before testing any
+   new assets. Keep the policy and test implementation on the protected base.
+2. For a publisher, use a separately reviewed staging snapshot. For an
+   import, verify the publisher identity and fixed revision, then make its
+   approved Git objects available to the checker. If projecting a catalog
+   subdirectory, verify the original commit and subtree IDs independently.
+   A local commit ID alone cannot prove the publisher identity.
+3. Call `check_release` from the protected checkout with the full baseline,
+   event merge and topic commits. Supply `policy` as a mapping from each
+   complete `frozenset` of approved asset IDs to its role (`publish` or
+   `import`) and trusted catalog commit. Keep role, source, test commands
+   and approval data out of the candidate. Use a full, current Git history.
+4. Provide a trusted `test(role, source, batch)` callback that renders the
+   verified inputs and checks the expected resources. It must return the
+   boolean `True` after successful tests. An exception or any other return
+   value blocks the release. A release PR can only contain that batch.
+5. Check the current target tip and event identities in the host adapter.
+   Handle errors as failures. New versions retain `review_required` even
+   after technical checks succeed. Require the tested release evidence for
+   that merge, then obtain independent approval through branch protection.
+   The aggregate still needs explicit success for the exact event SHA.
+6. Require a merge commit on an up-to-date branch. For a release the helper
+   checks ordered parents and identical topic and merge trees. Recheck the
+   actual pushed commit against its previous base and second parent.
+   Stop downstream use unless its tree also matches the reviewed result.
+
+The standard review model relies on protected workflows and trustworthy
+owners. If a separate controller verifies authenticated host facts, keep
+its review and run checks in addition to this batch comparison.

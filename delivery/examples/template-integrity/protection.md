@@ -33,7 +33,69 @@ complete the isolated rehearsal below and review an explicit cutover of
 the closed workflow, including the main-push recheck. Never change the
 aggregate to ignore a missing result.
 
-## Standard protection for a shared repository
+## Select a governance profile
+
+Choose a profile per repository in the administrative configuration.
+The protected branch and its approval policy apply independently of the
+deployment target, repository layout and CI provider. Never let a PR select
+its own review level. Keep deployment confirmations and recovery permissions
+separate from pull request approvals.
+
+| Profile | Required approvals | Owner and latest-push review | Intended use |
+| --- | --- | --- | --- |
+| Solo | 0 | Off | One trusted maintainer with a PR record and mandatory checks |
+| Team (default) | 1 | On | An eligible owner can review another author's final change |
+| Enterprise | 2 | On | Two distinct reviewers are available, including a code owner |
+
+Every proposal requires a PR, a current branch, resolved conversations,
+merge commits, both Actions checks and an empty bypass list. All prohibit
+deletion and force pushes. Team and Enterprise dismiss stale approvals.
+Enterprise is a review policy. Two approvals alone do not establish separate
+organizational roles, independent auditing or environment access controls.
+The external admission check is optional for every profile.
+
+Solo assumes a trusted writer. Check the workflow changes yourself before
+merging. An administrator can edit repository settings and a modified workflow
+can change what its jobs check. Use the normal protected merge path and verify
+the actual push. Shared template publication in this repository still requires
+an independent review path. Keep it closed on Solo. The existing personal
+quick-start example retains its own ruleset.
+
+Generate a disabled Solo proposal, then audit a separate, detailed export
+after activation. The optional repository argument checks the exact source
+and requires a detailed GitHub API response containing the source fields.
+
+```bash
+python3 scripts/checks/template_protection.py --profile solo > solo.json
+python3 scripts/checks/template_protection.py --profile solo --audit active.json --repository example/lab
+python3 scripts/checks/template_protection.py --profile enterprise > enterprise.json
+```
+
+### Upgrade without interrupting checks
+
+1. Export the active rule and audit it using the current profile. Inspect
+   all overlapping rules, bypass lists, collaborators and required jobs.
+   Verify that a real Actions run reported both names on the target repository.
+2. Before requiring review, arrange an eligible reviewer for each author
+   and path. For Enterprise, verify that two reviewers can actually approve.
+   Review the CODEOWNERS change separately and land it on the protected base.
+   Keep publication closed during the transition.
+3. Generate the target proposal with the same branch and any existing
+   independent App ID. Compare the review fields and leave unrelated controls
+   in place. Edit the existing rule without disabling protection. Preserve
+   the two check sources and strict updates. Never replace the rule with
+   the disabled proposal.
+4. Fetch fresh details from the same repository and audit the target profile.
+   Verify that a current, conflict-free PR with passing checks waits for the
+   required approvals. Check that a new commit dismisses the prior approval.
+   After eligible owners approve, verify the final pushed tree and jobs.
+
+Separate repositories can demonstrate each policy. Record a live upgrade
+only after exercising the transition on the same target. The offline audit
+inspects a single rule. Its result cannot establish effective permissions,
+reviewer availability or host behavior.
+
+## Team protection for a shared repository
 
 Use GitHub Actions and independent code-owner review. No custom GitHub
 App, service or extra secret is needed for this profile. Keep the existing
@@ -101,7 +163,7 @@ python3 -m unittest tests.checks.test_ci tests.checks.test_template_workflow \
    release path verifies the approved source, tests and final tree. Stop
    publication on mismatch and revert policy changes through review.
 
-## Optional enterprise check
+## Optional independent admission check
 
 For teams that need an independently operated decision outside repository
 workflows, an external GitHub App can report `trusted template admission`.

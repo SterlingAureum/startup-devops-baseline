@@ -1,0 +1,240 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "W2-03.2 request (proposal)",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "delivery-request/v1"
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+      "maxLength": 100,
+      "minLength": 1
+    },
+    "instance_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$",
+      "maxLength": 100,
+      "minLength": 1
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "deliver",
+        "promote",
+        "scale",
+        "prepare",
+        "activate",
+        "recover"
+      ]
+    },
+    "selection": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema_version",
+    "request_id",
+    "instance_id",
+    "action",
+    "selection"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "deliver"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "selection": {
+            "type": "object",
+            "properties": {
+              "build_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_./-]*$",
+                "maxLength": 160,
+                "minLength": 1
+              },
+              "purpose": {
+                "type": "string",
+                "enum": [
+                  "daily",
+                  "qualification"
+                ]
+              }
+            },
+            "required": [
+              "build_id",
+              "purpose"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "promote"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "selection": {
+            "type": "object",
+            "properties": {
+              "dev_proof_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_./-]*$",
+                "maxLength": 160,
+                "minLength": 1
+              }
+            },
+            "required": [
+              "dev_proof_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "scale"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "selection": {
+            "type": "object",
+            "properties": {
+              "replicas": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "replicas"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "prepare"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "selection": {
+            "type": "object",
+            "properties": {
+              "qualification_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_./-]*$",
+                "maxLength": 160,
+                "minLength": 1
+              }
+            },
+            "required": [
+              "qualification_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "activate"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "selection": {
+            "type": "object",
+            "properties": {
+              "snapshot_commit": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+                "maxLength": 160,
+                "minLength": 1
+              }
+            },
+            "required": [
+              "snapshot_commit"
+            ],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "action": {
+            "const": "recover"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "selection": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "const": "auto"
+                  }
+                },
+                "required": [
+                  "mode"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "const": "manual"
+                  },
+                  "snapshot_commit": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$",
+                    "maxLength": 160,
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "mode",
+                  "snapshot_commit"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

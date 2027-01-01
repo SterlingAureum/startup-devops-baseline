@@ -47,6 +47,10 @@ def display(command, result, notes):
         for item in result["entries"]:
             lines.append(f"  Candidate   {item['root']}  {item['app']}  {item['path']} "
                          f"@ {item['ref']}  {item['cluster']}/{item['namespace']}")
+            for choice in item.get("installations", []):
+                mode = "tracking" if choice["tracking"] else "fixed"
+                at = "at snapshot" if choice["matches_snapshot"] else "different revision"
+                lines.append(f"    Context   {choice['cluster']}/{choice['instance']}  {mode}  {at}")
             for binding in item["objects"]:
                 lines.append(f"    Object    {binding}")
         lines.extend("  Excluded    " + path + " (no binding)" for path in result["excluded"])
@@ -60,6 +64,7 @@ def display(command, result, notes):
             lines.append(f"  Target      {summary['instance_id']}  {summary['target']['path']}")
             for delta in summary["changes"]:
                 lines.append(f"  Change      {delta['field']}  {delta['before']} -> {delta['after']}")
+            lines.append(f"  Reviews     {summary['required_reviews']}")
             lines.append("  Reverify    " + (", ".join(summary["scope"]["verify_after_merge"]) or "none"))
         lines.extend("  " + note for note in notes)
         lines.append("  Preview only. No deployment or qualification.")

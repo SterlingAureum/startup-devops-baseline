@@ -1,0 +1,4 @@
+replicas: 2
+image:
+  repository: placeholder.invalid/http
+  digest: ''

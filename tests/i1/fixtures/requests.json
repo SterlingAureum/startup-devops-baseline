@@ -1,0 +1,284 @@
+{
+  "L01": {
+    "schema_version": "delivery-request/v1",
+    "action": "scale",
+    "instance_id": "demo-api-dev",
+    "request_id": "lab-L01",
+    "selection": {
+      "replicas": 4
+    }
+  },
+  "L02": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "echo-api-dev",
+    "request_id": "lab-L02",
+    "selection": {
+      "build_id": "220.1/echo-api",
+      "purpose": "daily"
+    }
+  },
+  "L03": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "echo-api-dev",
+    "request_id": "lab-L03",
+    "selection": {
+      "build_id": "220.1/echo-api",
+      "purpose": "daily"
+    }
+  },
+  "L04": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "echo-api-dev",
+    "request_id": "lab-L04",
+    "selection": {
+      "build_id": "220.1/echo-api",
+      "purpose": "daily"
+    }
+  },
+  "L05": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "echo-api-dev",
+    "request_id": "lab-L05",
+    "selection": {
+      "build_id": "220.1/echo-api",
+      "purpose": "daily"
+    }
+  },
+  "L06": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "demo-api-dev",
+    "request_id": "lab-L06",
+    "selection": {
+      "build_id": "220.1/demo-api",
+      "purpose": "daily"
+    }
+  },
+  "D01": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D01",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D02": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-green",
+    "request_id": "lab-D02",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D03": {
+    "schema_version": "delivery-request/v1",
+    "action": "scale",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D03",
+    "selection": {
+      "replicas": 4
+    }
+  },
+  "D04": {
+    "schema_version": "delivery-request/v1",
+    "action": "scale",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D04",
+    "selection": {
+      "replicas": 4
+    }
+  },
+  "D05": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D05",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D06": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D06",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D07": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D07",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D08": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D08",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D09": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D09",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D10": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D10",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D11": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D11",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D12": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D12",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D13": {
+    "schema_version": "delivery-request/v1",
+    "action": "scale",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D13",
+    "selection": {
+      "replicas": 4
+    }
+  },
+  "D14": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D14",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D15": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D15",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D16": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D16",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D17": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D17",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D18": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D18",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "D19": {
+    "schema_version": "delivery-request/v1",
+    "action": "deliver",
+    "instance_id": "orders-dev-blue",
+    "request_id": "lab-D19",
+    "selection": {
+      "build_id": "220.1/orders-api",
+      "purpose": "daily"
+    }
+  },
+  "F01": {
+    "schema_version": "delivery-request/v1",
+    "action": "promote",
+    "instance_id": "orders-test-blue",
+    "request_id": "lab-F01",
+    "selection": {
+      "dev_proof_id": "dev-run-17.1"
+    }
+  },
+  "P01": {
+    "schema_version": "delivery-request/v1",
+    "action": "prepare",
+    "instance_id": "orders-prod-blue",
+    "request_id": "lab-P01",
+    "selection": {
+      "qualification_id": "q-001"
+    }
+  },
+  "P04": {
+    "schema_version": "delivery-request/v1",
+    "action": "activate",
+    "instance_id": "orders-prod-blue",
+    "request_id": "lab-P04",
+    "selection": {
+      "snapshot_commit": "72a0fd6fc5d19b481162ab64855823288c9b56fa"
+    }
+  },
+  "P08": {
+    "schema_version": "delivery-request/v1",
+    "action": "recover",
+    "instance_id": "orders-prod-blue",
+    "request_id": "lab-P08",
+    "selection": {
+      "mode": "auto"
+    }
+  }
+}

@@ -38,6 +38,7 @@ class Snapshot:
     ref: str
     commit: str
     root: Path
+    blobs: dict
 
     def record(self):
         return dict(role=self.role, repository=self.name, ref=self.ref, commit=self.commit)
@@ -58,7 +59,11 @@ def checkout(role, spec, destination, *, legacy=False, observe=False):
     def resolve(expr):
         return git("rev-parse", "--verify", "--end-of-options", expr).decode().strip()
 
-    commit = resolve(ref + "^{commit}")
+    # A delivery branch may have a same-named tag. Resolve the branch explicitly.
+    revision = ref
+    if role == "target" and not legacy and not ref.startswith("refs/heads/"):
+        revision = "refs/heads/" + ref
+    commit = resolve(revision + "^{commit}")
     require(OID.fullmatch(commit), "snapshot_unavailable")
     if not observe:
         require(OID.fullmatch(spec.get("commit", "")), "snapshot_unavailable")
@@ -69,6 +74,7 @@ def checkout(role, spec, destination, *, legacy=False, observe=False):
     scope = ["delivery/standard/config.json", "clusters", "apps"] if legacy else []
     listing = git("ls-tree", "-rlz", commit, "--", *scope)
     entries, size = [], 0
+    blobs = {}
     for line in listing.split(b"\0"):
         if not line:
             continue
@@ -77,6 +83,7 @@ def checkout(role, spec, destination, *, legacy=False, observe=False):
         require(mode in (b"100644", b"100755") and kind == b"blob", "unsafe_path")
         size += int(length)
         require(size <= MAX_BYTES and len(entries) < 12000, "snapshot_too_large")
+        blobs[raw.decode()] = (mode, oid)
         entries.append((oid, relative(raw.decode()), int(length)))
     require(entries, "snapshot_unavailable")
     stream = io.BytesIO(git("cat-file", "--batch", data=b"".join(oid+b"\n" for oid, _, _ in entries),
@@ -92,4 +99,4 @@ def checkout(role, spec, destination, *, legacy=False, observe=False):
         with target.open("xb") as out:
             out.write(buf)
     require(not stream.read(1), "snapshot_unavailable")
-    return Snapshot(role, name, ref, commit, root)
+    return Snapshot(role, name, ref, commit, root, blobs)

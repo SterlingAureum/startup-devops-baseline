@@ -3,7 +3,7 @@
 from ..contracts.io import read_object
 from ..core.result import Stop, reject_if, require
 from ..core.targets import Entry, check_owners, index
-from .git_read import label, reference, relative
+from .git_read import checkout, label, reference, relative
 from .render import mapping, render
 
 
@@ -85,7 +85,7 @@ def legacy_inventory(tree, app=None, *, dev_only=False):
     return found, sorted(excluded), sorted(missing)
 
 
-def legacy_limits(context, request, snapshot, notes):
+def legacy_limits(context, request, snapshot, notes, records):
     """Known legacy conflicts can be established before build provenance."""
     info = context.get("legacy", {})
     app = info.get("instances", {}).get(request["instance_id"])
@@ -101,11 +101,20 @@ def legacy_limits(context, request, snapshot, notes):
     require(isinstance(installed, list), "installation_unconfirmed")
     known = set(excluded) | {entry.root for entry, _ in found}
     groups, affected = [], set()
-    for selection in installed:
-        require(selection["root"] in known, "installation_unconfirmed")
-        require(selection.get("commit") == snapshot.commit, "snapshot_unavailable")
+    for number, selection in enumerate(installed):
         require(type(selection.get("tracks")) is bool, "installation_unconfirmed")
-        for entry, objects in found:
+        selected, roots = found, known
+        if selection.get("commit") != snapshot.commit:
+            require(not selection["tracks"] and selection.get("commit"), "snapshot_unavailable")
+            spec = dict(context["repos"]["target"], ref=selection["commit"], commit=selection["commit"])
+            spec.pop("tree", None)
+            fixed = checkout(f"fixed-{number}", spec, snapshot.root.parent, legacy=True)
+            records.append(fixed.record())
+            selected, absent, gaps = legacy_inventory(fixed.root, app, dev_only=True)
+            require(not gaps, "snapshot_unavailable")
+            roots = set(absent) | {entry.root for entry, _ in selected}
+        require(selection["root"] in roots, "installation_unconfirmed")
+        for entry, objects in selected:
             if entry.root != selection["root"]:
                 continue
             cluster = label(selection["cluster"])

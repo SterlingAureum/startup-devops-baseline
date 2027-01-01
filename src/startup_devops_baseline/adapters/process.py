@@ -36,6 +36,8 @@ def run(tool, args, *, cwd, failure, data=b"", timeout=20, limit=16 << 20):
                 raise RuntimeError("Tool timeout") from exc
             if process.returncode < 0:
                 raise RuntimeError("Tool terminated")
+            if process.returncode and failure == "tool_unavailable":
+                raise RuntimeError("Tool version unavailable")
             if process.returncode or output.tell() > limit:
                 raise Stop(failure)
         output.seek(0)

@@ -1,0 +1,52 @@
+name: I1 read-only tests
+on:
+  pull_request:
+    paths:
+      - "pyproject.toml"
+      - "src/startup_devops_baseline/**"
+      - "tests/i1/**"
+      - ".github/workflows/i1-readonly.yaml"
+      - ".github/CODEOWNERS"
+      - "delivery/standard/config.json"
+      - "scripts/delivery/flow.py"
+      - ".github/workflows/delivery-validate.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    name: I1 installed package / Python ${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310
+        with:
+          version: v3.18.6
+      - uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede
+        with:
+          version: v1.34.1
+      - name: Prepare the isolated build and test environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/i1-env"
+          "$RUNNER_TEMP/i1-env/bin/python" -I -m pip install --only-binary=:all: -r tests/i1/requirements-ci.txt
+      - name: Run installed tests against the checked-out commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          VIRTUAL_ENV="$RUNNER_TEMP/i1-env" bash tests/i1/run.sh

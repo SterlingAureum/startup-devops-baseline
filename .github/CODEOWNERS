@@ -17,3 +17,5 @@
 /scripts/examples/ @SterlingAureum
 /config/ @SterlingAureum
 /tests/ @SterlingAureum
+/pyproject.toml @SterlingAureum
+/src/startup_devops_baseline/ @SterlingAureum

@@ -1,0 +1,5 @@
+# Direct CI dependencies. Use a disposable virtual environment.
+PyYAML==6.0.3
+jsonschema==4.26.0
+setuptools==84.2.1
+wheel==0.48.0

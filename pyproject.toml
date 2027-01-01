@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "startup-devops-baseline"
+version = "0.0.0.dev1"
+description = "Read-only application delivery inspection and planning"
+requires-python = ">=3.12"
+dependencies = ["PyYAML>=6.0.2,<7", "jsonschema>=4.19.2,<5"]
+
+[project.scripts]
+sdb = "startup_devops_baseline.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+include-package-data = false
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["startup_devops_baseline", "startup_devops_baseline.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+"startup_devops_baseline.contracts" = ["request.schema.json", "plan.schema.json"]
